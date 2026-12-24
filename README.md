@@ -19,18 +19,19 @@ A single-screen top-down emergency search-and-rescue HTML5 Canvas game set insid
 ## Controls
 
 - **Move:** `WASD` or Arrow Keys
-- **Clear Rubble / Action:** Hold `Space` or `E` near rubble piles
+- **Locate / Interact / Escort:** Press `E` near hidden or located survivors
+- **Clear Rubble:** Hold `Space` or `E` near rubble piles
 - **Sprint:** Hold `Shift`
 - **Pause:** `Esc` or `P`
 - **Mute / Unmute Audio:** `M`
 
 ## Gameplay
 
-1. Survey the entire damaged building interior on one screen — Executive Office, Conference Room, Records & Break Room, Central Corridor, Utility Room, Main Lobby, and Triage Bay.
-2. Hold `Space` near rubble piles to break through fallen debris and free trapped survivors.
-3. Escort up to two survivors at a time to either the **Exit Zone** (Main Lobby) or the **Triage Bay** to extract them.
-4. Watch for **aftershock warnings**, **falling ceiling target rings**, and **ruptured steam/gas vents**.
-5. Evacuate all 3 floors before reaching 3 survivor losses or losing responder suit HP.
+1. Search the damaged building interior using the acoustic **Signal** indicator and directional radar arc to detect hidden survivors.
+2. Approach a detected location and press **`E`** to inspect and locate the survivor (updates the **Located** counter).
+3. Hold `Space` or `E` near trapped rubble piles to break through fallen debris and free trapped survivors.
+4. Escort up to two located survivors at a time to either the **Exit Zone** (Main Lobby) or the **Triage Bay** to extract them.
+5. Evacuate all 3 floors while watching for **aftershock warnings**, **falling ceiling target rings**, and **ruptured steam/gas vents**.
 
 ## Running Locally
 
