@@ -852,6 +852,9 @@ class SoundEngine {
     this.ctx = null;
     this.muted = false;
     this.noiseBuffer = null;
+    this.ambienceNodes = null;
+    this.ambienceActive = false;
+    this.ambienceIntensity = 0;
     try {
       this.muted = localStorage.getItem(STORAGE_MUTE_KEY) === "1";
     } catch {
@@ -869,6 +872,9 @@ class SoundEngine {
     if (this.ctx && this.ctx.state === "suspended") {
       this.ctx.resume().catch(() => {});
     }
+    if (this.ambienceActive && !this.muted) {
+      this.startAmbience();
+    }
   }
 
   _createNoiseBuffer() {
@@ -884,12 +890,85 @@ class SoundEngine {
     return buffer;
   }
 
+  startAmbience() {
+    this.ambienceActive = true;
+    if (!this._ready() || !this.noiseBuffer) return;
+    if (this.ambienceNodes) {
+      this.setAmbienceIntensity(this.ambienceIntensity);
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    noise.loop = true;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(105, now);
+
+    const rumbleGain = this.ctx.createGain();
+    rumbleGain.gain.setValueAtTime(0.0001, now);
+
+    const drone = this.ctx.createOscillator();
+    drone.type = "sine";
+    drone.frequency.setValueAtTime(52, now);
+
+    const droneGain = this.ctx.createGain();
+    droneGain.gain.setValueAtTime(0.0001, now);
+
+    noise.connect(filter);
+    filter.connect(rumbleGain);
+    rumbleGain.connect(this.ctx.destination);
+
+    drone.connect(droneGain);
+    droneGain.connect(this.ctx.destination);
+
+    noise.start(now);
+    drone.start(now);
+    this.ambienceNodes = { noise, filter, rumbleGain, drone, droneGain };
+    this.setAmbienceIntensity(this.ambienceIntensity);
+  }
+
+  setAmbienceIntensity(level = 0) {
+    this.ambienceIntensity = clamp(level, 0, 1);
+    if (!this.ambienceNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.muted || !this.ambienceActive || this.ctx.state !== "running") {
+      this.ambienceNodes.rumbleGain.gain.setTargetAtTime(0.0001, now, 0.12);
+      this.ambienceNodes.droneGain.gain.setTargetAtTime(0.0001, now, 0.12);
+      return;
+    }
+    const targetRumble = 0.028 + this.ambienceIntensity * 0.055;
+    const targetFreq = 105 + this.ambienceIntensity * 95;
+    const targetDrone = 0.01 + this.ambienceIntensity * 0.02;
+    this.ambienceNodes.rumbleGain.gain.setTargetAtTime(targetRumble, now, 0.18);
+    this.ambienceNodes.filter.frequency.setTargetAtTime(targetFreq, now, 0.2);
+    this.ambienceNodes.droneGain.gain.setTargetAtTime(targetDrone, now, 0.2);
+  }
+
+  stopAmbience() {
+    this.ambienceActive = false;
+    if (!this.ambienceNodes || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.ambienceNodes.rumbleGain.gain.setTargetAtTime(0.0001, now, 0.14);
+    this.ambienceNodes.droneGain.gain.setTargetAtTime(0.0001, now, 0.14);
+  }
+
   toggleMute() {
     this.muted = !this.muted;
     try {
       localStorage.setItem(STORAGE_MUTE_KEY, this.muted ? "1" : "0");
     } catch {
       // ignore storage errors
+    }
+    if (this.muted) {
+      if (this.ambienceNodes && this.ctx) {
+        const now = this.ctx.currentTime;
+        this.ambienceNodes.rumbleGain.gain.setTargetAtTime(0.0001, now, 0.06);
+        this.ambienceNodes.droneGain.gain.setTargetAtTime(0.0001, now, 0.06);
+      }
+    } else if (this.ambienceActive) {
+      this.startAmbience();
     }
     return this.muted;
   }
@@ -1009,6 +1088,41 @@ class SoundEngine {
     }
   }
 
+  playQuakeRumble(duration = 2.6) {
+    if (!this._ready() || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(160, now);
+    filter.frequency.linearRampToValueAtTime(220, now + duration * 0.35);
+    filter.frequency.exponentialRampToValueAtTime(80, now + duration);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.18, now + 0.25);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start(now);
+    src.stop(now + duration + 0.05);
+
+    this.playTone(56, duration * 0.85, "sine", 0.09, 34);
+  }
+
+  playWarningAlarm(urgent = false) {
+    if (!this._ready()) return;
+    const hi = urgent ? 920 : 740;
+    const lo = urgent ? 620 : 520;
+    this.playTone(hi, 0.13, "sawtooth", 0.05, lo);
+    setTimeout(() => this.playTone(lo, 0.12, "triangle", 0.048, hi), 130);
+    if (urgent) {
+      setTimeout(() => this.playTone(hi, 0.13, "sawtooth", 0.05, lo), 260);
+    }
+  }
+
   playThud() {
     this.playNoiseBurst(0.28, 280, 0.2);
     this.playTone(76, 0.22, "sine", 0.13, 34);
@@ -1110,6 +1224,8 @@ class EarthquakeGame {
     this.medkits = [];
     this.craters = [];
     this.particles = [];
+    this.dustClouds = [];
+    this.rescueEffects = [];
     this.floatTexts = [];
     this.prefersReducedMotion =
       typeof window !== "undefined" &&
@@ -1395,9 +1511,21 @@ class EarthquakeGame {
     const muted = this.sound.muted;
     const onIcon = document.getElementById("icon-sound-on");
     const offIcon = document.getElementById("icon-sound-off");
+    const btnMute = document.getElementById("btn-mute");
+    const btnTitleMute = document.getElementById("btn-title-mute");
     if (onIcon && offIcon) {
       onIcon.hidden = muted;
       offIcon.hidden = !muted;
+    }
+    if (btnMute) {
+      btnMute.classList.toggle("is-muted", muted);
+      btnMute.setAttribute("aria-pressed", String(muted));
+      btnMute.setAttribute("title", muted ? "Sound Off — Unmute (M)" : "Sound On — Mute (M)");
+    }
+    if (btnTitleMute) {
+      btnTitleMute.classList.toggle("is-muted", muted);
+      btnTitleMute.setAttribute("aria-pressed", String(muted));
+      btnTitleMute.setAttribute("title", muted ? "Sound Off — Unmute (M)" : "Sound On — Mute (M)");
     }
     document.querySelectorAll(".title-sound-on").forEach((el) => (el.hidden = muted));
     document.querySelectorAll(".title-sound-off").forEach((el) => (el.hidden = !muted));
@@ -1426,6 +1554,11 @@ class EarthquakeGame {
     this.elSectorModal.hidden = next !== GameState.SECTOR_CLEAR;
     this.elEndModal.hidden = next !== GameState.VICTORY && next !== GameState.GAME_OVER;
     this.heldKeys.clear();
+    if (next === GameState.PLAYING) {
+      this.sound.startAmbience();
+    } else {
+      this.sound.stopAmbience();
+    }
   }
 
   startNewGame() {
@@ -1534,6 +1667,8 @@ class EarthquakeGame {
     this.craters = [];
     this.medkits = [];
     this.particles = [];
+    this.dustClouds = [];
+    this.rescueEffects = [];
     this.floatTexts = [];
 
     this.activeLayout =
@@ -2896,8 +3031,20 @@ class EarthquakeGame {
     this._updateSurvivors(dt);
     this._updateMedkits(dt);
     this._updateParticles(dt);
+    this._updateDustClouds(dt);
+    this._updateRescueEffects(dt);
     this._updateFloatTexts(dt);
     this._updateTutorial(dt);
+
+    const ambLevel =
+      this.quakeActiveTimer > 0
+        ? 1.0
+        : this.quakeWarningTimer > 0
+        ? 0.55
+        : this.sectorTimeLimit > 0 && this.sectorTimeRemaining <= 45
+        ? 0.42
+        : 0.1;
+    this.sound.setAmbienceIntensity(ambLevel);
 
     this._checkOutcome();
     this._syncHUD();
@@ -3397,6 +3544,7 @@ class EarthquakeGame {
     this.player.squash = 1.16;
     this._spawnDust(rubbleItem.x, rubbleItem.y, 18, "#cbd5e1", 140);
     this._spawnDust(rubbleItem.x, rubbleItem.y, 8, "#f59e0b", 105);
+    this._spawnDustCloud(rubbleItem.x, rubbleItem.y, rubbleItem.isLarge ? 56 : 42, "rgba(148, 163, 184, 0.38)");
     this._addFloatText(
       rubbleItem.x,
       rubbleItem.y - 16,
@@ -3412,6 +3560,7 @@ class EarthquakeGame {
         }
         surv.trapped = false;
         surv.stability = Math.min(100, surv.stability + 18);
+        this._spawnRescueEffect(surv.x, surv.y, "free");
         this._showMessage(
           `${surv.callsign} freed in ${surv.roomName} — escort to Exit or Triage!`,
           "success",
@@ -3447,6 +3596,7 @@ class EarthquakeGame {
     this.player.squash = 1.1;
     this._spawnDust(surv.x, surv.y, 12, "#f59e0b", 95);
     this._spawnDust(surv.x, surv.y, 6, "#10b981", 70);
+    this._spawnRescueEffect(surv.x, surv.y, "locate");
     this._addFloatText(surv.x, surv.y - 20, "LOCATED +100", "#fde68a");
     if (!silent) {
       this.sound.playLocate();
@@ -3534,6 +3684,7 @@ class EarthquakeGame {
       if (this.quakeWarningTimer <= 0) {
         this.quakeActiveTimer = activeDur;
         this.quakeSpawnTimer = 0.15;
+        this.sound.playQuakeRumble(Math.min(3.5, activeDur));
         // Gently jostle one idle unstable furniture piece during a tremor
         const nextUnstable = this.unstableProps.find((up) => up.state === "idle");
         if (nextUnstable) {
@@ -3578,6 +3729,9 @@ class EarthquakeGame {
         ? `EARTHQUAKE WARNING · ${this.quakeWarningTimer.toFixed(1)}s — brace & clear narrow paths`
         : `Aftershock warning · ${this.quakeWarningTimer.toFixed(1)}s`;
       this.sound.playQuakeWarning();
+      if (!isTraining) {
+        this.sound.playWarningAlarm(isLevel2);
+      }
     }
   }
 
@@ -3875,6 +4029,12 @@ class EarthquakeGame {
     if (this.craters.length > 14) this.craters.shift();
     this._spawnDust(strike.x, strike.y, strike.small ? 12 : 18, "#94a3b8", strike.small ? 120 : 160);
     this._spawnDust(strike.x, strike.y, strike.small ? 4 : 7, "#ef4444", strike.small ? 85 : 105);
+    this._spawnDustCloud(
+      strike.x,
+      strike.y,
+      strike.small ? 44 : 68,
+      strike.small ? "rgba(148, 163, 184, 0.34)" : "rgba(148, 163, 184, 0.45)"
+    );
 
     const d = dist(this.player.x, this.player.y, strike.x, strike.y);
     if (d < strike.radius + this.player.radius * 0.4) {
@@ -4185,6 +4345,7 @@ class EarthquakeGame {
           p.hp = Math.min(p.maxHp, p.hp + 8);
           this.sound.playExtract();
           this._spawnDust(zone.cx, zone.cy, 16, "#10b981", 115);
+          this._spawnRescueEffect(zone.cx, zone.cy, "save");
           this._addFloatText(zone.cx, zone.cy - 22, `SAVED +${bonus}`, "#10b981");
 
           const savedLeft = total - this.sectorSaved;
@@ -4285,6 +4446,75 @@ class EarthquakeGame {
 
   _addFloatText(x, y, text, color) {
     this.floatTexts.push({ x, y, text, color, life: 1.0, maxLife: 1.0 });
+  }
+
+  _spawnDustCloud(x, y, maxRadius = 52, color = "rgba(148, 163, 184, 0.36)") {
+    const scale = this.prefersReducedMotion ? 0.55 : 1;
+    const count = this.prefersReducedMotion ? 2 : 4;
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const distOff = Math.random() * 14 * scale;
+      this.dustClouds.push({
+        x: x + Math.cos(ang) * distOff,
+        y: y + Math.sin(ang) * distOff,
+        radius: 8,
+        maxRadius: (maxRadius * (0.68 + Math.random() * 0.42)) * scale,
+        life: 0.72 + Math.random() * 0.38,
+        maxLife: 1.1,
+        color,
+      });
+    }
+    if (this.dustClouds.length > 48) {
+      this.dustClouds.splice(0, this.dustClouds.length - 48);
+    }
+  }
+
+  _updateDustClouds(dt) {
+    for (let i = this.dustClouds.length - 1; i >= 0; i--) {
+      const c = this.dustClouds[i];
+      c.life -= dt;
+      const prog = clamp(1 - c.life / c.maxLife, 0, 1);
+      c.radius = 8 + (c.maxRadius - 8) * Math.sqrt(prog);
+      if (c.life <= 0) this.dustClouds.splice(i, 1);
+    }
+  }
+
+  _spawnRescueEffect(x, y, kind = "locate") {
+    const color = kind === "save" ? "#10b981" : kind === "free" ? "#fbbf24" : "#f59e0b";
+    const rings = kind === "save" ? 3 : kind === "free" ? 2 : 2;
+    const baseMaxR = kind === "save" ? 68 : kind === "free" ? 50 : 42;
+    for (let i = 0; i < rings; i++) {
+      this.rescueEffects.push({
+        x,
+        y,
+        kind,
+        color,
+        delay: i * 0.12,
+        life: 0.65,
+        maxLife: 0.65,
+        radius: 10,
+        maxRadius: baseMaxR + i * 16,
+      });
+    }
+  }
+
+  _updateRescueEffects(dt) {
+    for (let i = this.rescueEffects.length - 1; i >= 0; i--) {
+      const ef = this.rescueEffects[i];
+      let stepDt = dt;
+      if (ef.delay > 0) {
+        if (stepDt <= ef.delay) {
+          ef.delay -= stepDt;
+          continue;
+        }
+        stepDt -= ef.delay;
+        ef.delay = 0;
+      }
+      ef.life -= stepDt;
+      const prog = clamp(1 - ef.life / ef.maxLife, 0, 1);
+      ef.radius = 10 + (ef.maxRadius - 10) * (1 - Math.pow(1 - prog, 2));
+      if (ef.life <= 0) this.rescueEffects.splice(i, 1);
+    }
   }
 
   _updateParticles(dt) {
@@ -4768,6 +4998,8 @@ class EarthquakeGame {
     this._drawPlayer(ctx);
     this._drawEmergencyLighting(ctx);
     this._drawWarningOverlay(ctx);
+    this._drawDustClouds(ctx);
+    this._drawRescueEffects(ctx);
     this._drawParticles(ctx);
     this._drawFloatTexts(ctx);
     this._drawAmbientDust(ctx);
@@ -5400,6 +5632,32 @@ class EarthquakeGame {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("!", strike.x, strike.y);
+
+      // Descending concrete/rebar chunk animation accelerating toward the target mark
+      if (progress > 0.35 && !this.prefersReducedMotion) {
+        const fallT = clamp((progress - 0.35) / 0.65, 0, 1);
+        const eased = fallT * fallT;
+        const dropY = strike.y - (1 - eased) * 185;
+        const size = (strike.small ? 12 : 18) * (0.75 + eased * 0.45);
+        const rot = fallT * 1.9 + strike.x * 0.05;
+
+        // Ground drop shadow growing darker as slab approaches
+        ctx.fillStyle = `rgba(11, 15, 20, ${(0.12 + eased * 0.42).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(strike.x, strike.y + 2, size * 0.85, size * 0.45, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Falling slab body
+        ctx.save();
+        ctx.translate(strike.x, dropY);
+        ctx.rotate(rot);
+        ctx.fillStyle = "#475569";
+        ctx.fillRect(-size / 2, -size / 2, size, size * 0.78);
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(-size / 2, -size / 2, size, size * 0.78);
+        ctx.restore();
+      }
     }
   }
 
@@ -6021,6 +6279,47 @@ class EarthquakeGame {
       ctx.fill();
     }
     ctx.restore();
+  }
+
+  _drawDustClouds(ctx) {
+    for (const c of this.dustClouds) {
+      const alpha = clamp(c.life / c.maxLife, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const g = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, c.radius);
+      g.addColorStop(0, c.color);
+      g.addColorStop(1, "rgba(100, 116, 139, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  _drawRescueEffects(ctx) {
+    for (const ef of this.rescueEffects) {
+      if (ef.delay > 0) continue;
+      const alpha = clamp(ef.life / ef.maxLife, 0, 1);
+      ctx.save();
+      if (ef.kind === "save") {
+        // Subtle radiant emerald extraction glow
+        const g = ctx.createRadialGradient(ef.x, ef.y, 4, ef.x, ef.y, ef.radius);
+        g.addColorStop(0, `rgba(16, 185, 129, ${(alpha * 0.3).toFixed(3)})`);
+        g.addColorStop(1, "rgba(16, 185, 129, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(ef.x, ef.y, ef.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = ef.color;
+      ctx.globalAlpha = alpha * 0.9;
+      ctx.lineWidth = ef.kind === "save" ? 3.2 : 2.2;
+      ctx.beginPath();
+      ctx.arc(ef.x, ef.y, ef.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   _drawParticles(ctx) {
