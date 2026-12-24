@@ -127,15 +127,18 @@
           </div>
 
           <div class="hud-cluster hud-right">
-            <div class="hud-stat">
-              <span class="hud-label">
-                <svg class="hud-ico" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polyline points="22 12 18 12 15 20 9 4 6 12 2 12"></polyline>
-                </svg>
-                Suit HP
-              </span>
+            <div id="hud-hp-box" class="hud-stat hud-hp-box">
+              <div class="hud-hp-head">
+                <span class="hud-label">
+                  <svg class="hud-ico hud-hp-ico" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="22 12 18 12 15 20 9 4 6 12 2 12"></polyline>
+                  </svg>
+                  Suit HP
+                </span>
+                <span id="hud-hp-state" class="hp-state-tag" hidden>LOW</span>
+              </div>
               <div class="meter-row">
-                <div class="meter-track" role="progressbar" aria-label="Responder health">
+                <div id="hud-hp-track" class="meter-track" role="progressbar" aria-label="Responder health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
                   <div id="hud-hp-fill" class="meter-fill meter-hp"></div>
                 </div>
                 <span id="hud-hp-text" class="hud-value-sm">100</span>

@@ -1083,6 +1083,11 @@ class EarthquakeGame {
     this.shakeMagnitude = 0;
     this.hitstopTimer = 0;
     this.flashAlpha = 0;
+    this.damageVignette = 0;
+    this.hpHitTimer = 0;
+    this.lowHpWarned = false;
+    this.critHpWarned = false;
+    this.lastDamageCause = "";
     this.globalTime = 0;
 
     // World entities
@@ -1226,6 +1231,9 @@ class EarthquakeGame {
     this.elHudSignalText = document.getElementById("hud-signal-text");
     this.elHudCarrying = document.getElementById("hud-carrying");
     this.elHudLosses = document.getElementById("hud-losses");
+    this.elHudHpBox = document.getElementById("hud-hp-box");
+    this.elHudHpTrack = document.getElementById("hud-hp-track");
+    this.elHudHpState = document.getElementById("hud-hp-state");
     this.elHudHpFill = document.getElementById("hud-hp-fill");
     this.elHudHpText = document.getElementById("hud-hp-text");
     this.elHudScore = document.getElementById("hud-score");
@@ -1504,6 +1512,11 @@ class EarthquakeGame {
     this.shakeTime = 0;
     this.hitstopTimer = 0;
     this.flashAlpha = 0;
+    this.damageVignette = 0;
+    this.hpHitTimer = 0;
+    this.lowHpWarned = false;
+    this.critHpWarned = false;
+    this.lastDamageCause = "";
 
     this.survivors = [];
     this.rubble = [];
@@ -2826,6 +2839,8 @@ class EarthquakeGame {
 
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
     if (this.flashAlpha > 0) this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.8);
+    if (this.damageVignette > 0) this.damageVignette = Math.max(0, this.damageVignette - dt * 1.9);
+    if (this.hpHitTimer > 0) this.hpHitTimer = Math.max(0, this.hpHitTimer - dt);
 
     // Hold a short celebratory beat after the final survivor is evacuated so the player sees the completion toast
     if (this.sectorClearPending) {
@@ -3619,7 +3634,7 @@ class EarthquakeGame {
               const midX = tb.x + tb.w / 2;
               p.x = p.x <= midX ? tb.x - p.radius - 2 : tb.x + tb.w + p.radius + 2;
             }
-            this._damagePlayer(10, tb.x + tb.w / 2, tb.y + tb.h / 2);
+            this._damagePlayer(10, tb.x + tb.w / 2, tb.y + tb.h / 2, "Blocked pathway");
           }
           this._showMessage(
             "Pathway temporarily blocked — take an alternate route!",
@@ -3725,7 +3740,7 @@ class EarthquakeGame {
       // Firmly bump player aside if moving slab sweeps into them
       if (this._circleHitsRect(p.x, p.y, p.radius, md)) {
         this._pushCircleFromRect(p, md);
-        this._damagePlayer(8, md.x + md.w / 2, md.y + md.h / 2);
+        this._damagePlayer(8, md.x + md.w / 2, md.y + md.h / 2, "Moving debris");
       }
     }
 
@@ -3776,7 +3791,7 @@ class EarthquakeGame {
                 const midX = gate.x + gate.w / 2;
                 p.x = p.x <= midX ? gate.x - p.radius - 2 : gate.x + gate.w + p.radius + 2;
               }
-              this._damagePlayer(8, gate.x + gate.w / 2, gate.y + gate.h / 2);
+              this._damagePlayer(8, gate.x + gate.w / 2, gate.y + gate.h / 2, "Closing gate");
             }
           }
         }
@@ -3863,7 +3878,7 @@ class EarthquakeGame {
 
     const d = dist(this.player.x, this.player.y, strike.x, strike.y);
     if (d < strike.radius + this.player.radius * 0.4) {
-      this._damagePlayer(strike.damage || 20, strike.x, strike.y);
+      this._damagePlayer(strike.damage || 20, strike.x, strike.y, "Falling debris");
     }
 
     // Spawn small solid clearable fallen debris obstacle on Level 1 (capped so paths stay open)
@@ -3970,7 +3985,7 @@ class EarthquakeGame {
           if (this._circleHitsRect(p.x, p.y, p.radius, fc)) {
             const centerY = fc.y + fc.h / 2;
             p.y = p.y <= centerY ? fc.y - p.radius - 2 : fc.y + fc.h + p.radius + 2;
-            this._damagePlayer(8, fc.x + fc.w / 2, centerY);
+            this._damagePlayer(8, fc.x + fc.w / 2, centerY, "Floor crack");
           }
         }
       } else if (fc.timer >= warnStart) {
@@ -4015,7 +4030,7 @@ class EarthquakeGame {
             } else {
               p.x = tipRect.x - p.radius - 2;
             }
-            this._damagePlayer(8, tipRect.x + tipRect.w / 2, tipRect.y + tipRect.h / 2);
+            this._damagePlayer(8, tipRect.x + tipRect.w / 2, tipRect.y + tipRect.h / 2, "Falling rack");
           }
         }
       } else if (up.state === "tipped" && up.tipAnim > 0) {
@@ -4036,7 +4051,7 @@ class EarthquakeGame {
           this._spawnDust(v.x, v.y, 1, "#f59e0b", 82);
         }
         if (dist(this.player.x, this.player.y, v.x, v.y) < v.radius + this.player.radius * 0.35) {
-          this._damagePlayer(14, v.x, v.y);
+          this._damagePlayer(14, v.x, v.y, "Steam vent");
         }
       } else if (v.timer >= warnStart) {
         v.state = "warning";
@@ -4046,7 +4061,7 @@ class EarthquakeGame {
     }
   }
 
-  _damagePlayer(amount, sourceX, sourceY) {
+  _damagePlayer(amount, sourceX, sourceY, cause = "Structural hazard") {
     const p = this.player;
     if (p.invulnTimer > 0) return;
 
@@ -4054,9 +4069,16 @@ class EarthquakeGame {
     p.invulnTimer = 0.75;
     p.hitFlash = 1;
     p.squash = 0.84;
-    this.flashAlpha = 0.22;
+    this.flashAlpha = Math.max(this.flashAlpha, 0.16);
+    this.damageVignette = Math.min(0.9, 0.52 + amount * 0.018);
+    this.hpHitTimer = 0.28;
+    this.lastDamageCause = cause;
+    if (amount >= 14) {
+      this.hitstopTimer = Math.max(this.hitstopTimer, 0.032);
+    }
     this.sound.playDamage();
-    this._triggerShake(0.25, 7);
+    this._triggerShake(0.26, Math.max(7, amount * 0.45));
+    this._spawnDust(p.x, p.y, 10, "#ef4444", 110);
 
     const dx = p.x - sourceX;
     const dy = p.y - sourceY;
@@ -4064,6 +4086,30 @@ class EarthquakeGame {
     p.vx += (dx / len) * 240;
     p.vy += (dy / len) * 240;
     this._addFloatText(p.x, p.y - 22, `-${amount} HP`, "#ef4444");
+
+    // Escalating non-spammy warning messages for impacts & low suit integrity
+    if (p.hp <= 0) {
+      this._showMessage(`CRITICAL: ${cause} incapacitated responder!`, "danger", 2.5);
+    } else if (p.hp <= 25 && !this.critHpWarned) {
+      this.critHpWarned = true;
+      this.lowHpWarned = true;
+      this.sound.playAlertBeep(true);
+      this._showMessage(
+        `CRITICAL SUIT HP (${Math.round(p.hp)}%) — ${cause}! Find a medkit immediately!`,
+        "danger",
+        3.4
+      );
+    } else if (p.hp <= 50 && !this.lowHpWarned) {
+      this.lowHpWarned = true;
+      this.sound.playAlertBeep(false);
+      this._showMessage(
+        `Warning: Suit HP below 50% — watch ${cause.toLowerCase()} & grab a medkit!`,
+        "danger",
+        3.0
+      );
+    } else {
+      this._showMessage(`Danger: Hit by ${cause.toLowerCase()} (-${amount} HP)`, "danger", 2.0);
+    }
   }
 
   _updateSurvivors(dt) {
@@ -4206,9 +4252,12 @@ class EarthquakeGame {
       if (dist(this.player.x, this.player.y, m.x, m.y) < this.player.radius + m.radius + 8) {
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + 30);
         this.player.stamina = this.player.maxStamina;
+        if (this.player.hp > 55) this.lowHpWarned = false;
+        if (this.player.hp > 30) this.critHpWarned = false;
         this.sound.playMedkit();
         this._spawnDust(m.x, m.y, 12, "#10b981", 80);
         this._addFloatText(m.x, m.y - 16, "+30 HP", "#10b981");
+        this._showMessage("Medkit applied (+30 HP) — suit integrity restored", "success", 2.0);
         this.medkits.splice(i, 1);
       }
     }
@@ -4362,7 +4411,9 @@ class EarthquakeGame {
       this.elEndDesc.textContent = timedOut
         ? "The countdown reached zero before every survivor could be located and evacuated."
         : this.player.hp <= 0
-        ? "Responder suit failed under sustained impact. Regroup and redeploy."
+        ? this.lastDamageCause
+          ? `Responder incapacitated by ${this.lastDamageCause.toLowerCase()} before evacuation could be completed.`
+          : "Responder suit failed under sustained impact. Regroup and redeploy."
         : "Three survivors were lost before evacuation could be completed.";
       this.elEndLocated.textContent = String(this.totalLocated);
       this.elEndSaved.textContent = String(this.totalSaved);
@@ -4459,10 +4510,37 @@ class EarthquakeGame {
     }
 
     const hpPct = clamp(this.player.hp / this.player.maxHp, 0, 1);
+    const hpRounded = Math.round(this.player.hp);
     this.elHudHpFill.style.transform = `scaleX(${hpPct})`;
     this.elHudHpFill.style.backgroundColor =
       hpPct > 0.5 ? "#10b981" : hpPct > 0.25 ? "#f59e0b" : "#ef4444";
-    this.elHudHpText.textContent = String(Math.round(this.player.hp));
+    this.elHudHpText.textContent = String(hpRounded);
+    if (this.elHudHpTrack) {
+      this.elHudHpTrack.setAttribute("aria-valuenow", String(hpRounded));
+      this.elHudHpTrack.setAttribute("aria-valuemax", String(this.player.maxHp));
+    }
+    if (this.elHudHpBox) {
+      let hpCls = "hud-stat hud-hp-box";
+      if (this.hpHitTimer > 0) {
+        hpCls += " is-hit";
+      } else if (hpPct <= 0.25) {
+        hpCls += " is-crit";
+      } else if (hpPct <= 0.5) {
+        hpCls += " is-warn";
+      }
+      this.elHudHpBox.className = hpCls;
+    }
+    if (this.elHudHpState) {
+      if (hpPct <= 0.25) {
+        this.elHudHpState.hidden = false;
+        this.elHudHpState.textContent = "CRIT";
+      } else if (hpPct <= 0.5) {
+        this.elHudHpState.hidden = false;
+        this.elHudHpState.textContent = "LOW";
+      } else {
+        this.elHudHpState.hidden = true;
+      }
+    }
 
     this.elHudScore.textContent = this.score.toLocaleString();
     if (this.score > this.lastHudScore) {
@@ -4700,6 +4778,31 @@ class EarthquakeGame {
       ctx.fillStyle = `rgba(245, 224, 195, ${this.flashAlpha.toFixed(3)})`;
       ctx.fillRect(0, 0, this.viewW, this.viewH);
     }
+
+    this._drawDamageOverlay(ctx);
+  }
+
+  _drawDamageOverlay(ctx) {
+    const lowHp =
+      this.state === GameState.PLAYING && this.player.hp > 0 && this.player.hp <= 25;
+    let alpha = this.damageVignette * 0.42;
+    if (lowHp) {
+      const pulse = this.prefersReducedMotion
+        ? 0.55
+        : 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this.globalTime * 5.6));
+      alpha = Math.max(alpha, 0.22 * pulse);
+    }
+    if (alpha <= 0.005) return;
+
+    const cx = this.viewW / 2;
+    const cy = this.viewH / 2;
+    const outerR = Math.hypot(cx, cy);
+    const innerR = Math.min(this.viewW, this.viewH) * 0.32;
+    const grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+    grad.addColorStop(0, "rgba(239, 68, 68, 0)");
+    grad.addColorStop(1, `rgba(220, 38, 38, ${Math.min(0.62, alpha).toFixed(3)})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, this.viewW, this.viewH);
   }
 
   _drawCraters(ctx) {
