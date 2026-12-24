@@ -51,18 +51,22 @@ const SECTOR_CONFIGS = [
     survivorsTotal: 7,
     trappedCount: 3,
     extraRubble: 0, // Level 2 places crafted largeRubble choke-point obstacles directly
+    timeLimit: 180, // 03:00 countdown on Standard
+    timeLimitIntense: 150, // 02:30 countdown on High Intensity
     quakesEnabled: true,
-    quakeFirstDelay: 10.5,
-    quakeInterval: 15,
-    quakeWarningDuration: 2.0,
-    quakeDuration: 3.2,
-    quakeSpawnInterval: 0.92,
-    quakeShakeStrength: 3.8,
-    debrisRadius: 46,
-    debrisWindup: 1.7,
+    quakeFirstDelay: 8.5,
+    quakeInterval: 13.0,
+    quakeWarningDuration: 2.8,
+    quakeDuration: 3.6,
+    quakeSpawnInterval: 0.78,
+    quakeShakeStrength: 6.2,
+    debrisImpactShake: 10.0,
+    debrisRadius: 48,
+    debrisWindup: 1.65,
     debrisDamage: 18,
     debrisDropsRubble: true,
     maxQuakeRubble: 5,
+    tempBarricadesPerQuake: 2,
     ventCount: 3,
     drainRate: 1.4,
   },
@@ -441,6 +445,37 @@ const LEVEL2_LAYOUT = {
       horiz: false,
       closedInPhase: 1,
       label: "GEN GATE",
+    },
+  ],
+  // Temporary rubble blockades triggered by aftershocks with advance warning
+  tempBarricadePoints: [
+    {
+      id: "tb1",
+      x: 466,
+      y: 374,
+      w: 20,
+      h: 74,
+      horiz: false,
+      label: "TEMP BLOCK",
+    },
+    {
+      id: "tb2",
+      x: 794,
+      y: 300,
+      w: 20,
+      h: 74,
+      horiz: false,
+      label: "TEMP BLOCK",
+    },
+    {
+      id: "tb3",
+      x: 806,
+      y: 286,
+      w: 64,
+      h: 16,
+      horiz: true,
+      label: "DEBRIS FALL",
+      requireOpenGateId: "gate_atrium_mid",
     },
   ],
   // Crafted large solid clearable debris chunks creating tactical tension
@@ -936,6 +971,15 @@ class SoundEngine {
     setTimeout(() => this.playTone(130, 0.2, "sawtooth", 0.035, 96), 110);
   }
 
+  playAlertBeep(critical = false) {
+    if (critical) {
+      this.playTone(880, 0.09, "square", 0.06, 660);
+      setTimeout(() => this.playTone(880, 0.07, "sine", 0.04), 95);
+    } else {
+      this.playTone(587.33, 0.11, "triangle", 0.055, 493.88);
+    }
+  }
+
   playThud() {
     this.playNoiseBurst(0.28, 280, 0.2);
     this.playTone(76, 0.22, "sine", 0.13, 34);
@@ -983,6 +1027,11 @@ class EarthquakeGame {
     this.sectorLocated = 0;
     this.sectorRubbleCleared = 0;
     this.sectorElapsedTime = 0;
+    this.sectorTimeLimit = 0;
+    this.sectorTimeRemaining = 0;
+    this.lowTimeWarned = false;
+    this.lastCountdownSec = -1;
+    this.quakeWarnBeepTimer = 0;
     this.sectorLocatePts = 0;
     this.sectorRescuePts = 0;
     this.sectorRubblePts = 0;
@@ -1017,6 +1066,7 @@ class EarthquakeGame {
     this.shiftingPlatforms = [];
     this.movingDebris = [];
     this.dynamicGates = [];
+    this.tempBarricades = [];
     this.stagePhase = 0;
     this.stageShiftTimer = 0;
     this.stageShiftWarning = false;
@@ -1148,6 +1198,7 @@ class EarthquakeGame {
     this.elHudHpFill = document.getElementById("hud-hp-fill");
     this.elHudHpText = document.getElementById("hud-hp-text");
     this.elHudScore = document.getElementById("hud-score");
+    this.elHudTimerLabel = document.getElementById("hud-timer-label");
     this.elHudTimer = document.getElementById("hud-timer");
     this.elQuakeBanner = document.getElementById("quake-banner");
     this.elQuakeBannerText = document.getElementById("quake-banner-text");
@@ -1383,6 +1434,16 @@ class EarthquakeGame {
     this.sectorLocated = 0;
     this.sectorRubbleCleared = 0;
     this.sectorElapsedTime = 0;
+    this.sectorTimeLimit =
+      cfg.timeLimit > 0
+        ? this.difficulty === "intense" && cfg.timeLimitIntense
+          ? cfg.timeLimitIntense
+          : cfg.timeLimit
+        : 0;
+    this.sectorTimeRemaining = this.sectorTimeLimit;
+    this.lowTimeWarned = false;
+    this.lastCountdownSec = -1;
+    this.quakeWarnBeepTimer = 0;
     this.sectorLocatePts = 0;
     this.sectorRescuePts = 0;
     this.sectorRubblePts = 0;
@@ -1415,6 +1476,7 @@ class EarthquakeGame {
     this.shiftingPlatforms = [];
     this.movingDebris = [];
     this.dynamicGates = [];
+    this.tempBarricades = [];
     this.stagePhase = 0;
     this.stageShiftTimer = 0;
     this.stageShiftWarning = false;
@@ -1635,6 +1697,7 @@ class EarthquakeGame {
     this.quakeSpawnTimer = 0;
 
     this.elQuakeBanner.hidden = true;
+    this.elQuakeBanner.className = "quake-banner";
     this.elActionHint.hidden = true;
     this.setState(GameState.PLAYING);
     this._syncHUD();
@@ -2741,9 +2804,30 @@ class EarthquakeGame {
     this.elapsedTime += dt;
     this.sectorElapsedTime += dt;
 
+    if (this.sectorTimeLimit > 0) {
+      this.sectorTimeRemaining = Math.max(0, this.sectorTimeRemaining - dt);
+      if (!this.lowTimeWarned && this.sectorTimeRemaining <= 45 && this.sectorTimeRemaining > 0) {
+        this.lowTimeWarned = true;
+        const cfg = SECTOR_CONFIGS[this.sectorIndex];
+        const unlocated = Math.max(0, cfg.survivorsTotal - this.sectorLocated);
+        const reminder =
+          unlocated > 0
+            ? `45s left — ${unlocated} survivor${unlocated === 1 ? "" : "s"} still unlocated!`
+            : "45s left — escort remaining survivors to exit!";
+        this._showMessage(reminder, "danger", 3.2);
+        this.sound.playAlertBeep(true);
+      }
+      const secLeft = Math.ceil(this.sectorTimeRemaining);
+      if (secLeft <= 10 && secLeft > 0 && secLeft !== this.lastCountdownSec) {
+        this.lastCountdownSec = secLeft;
+        this.sound.playAlertBeep(true);
+      }
+    }
+
     if (this.actionBufferTimer > 0) this.actionBufferTimer -= dt;
 
     this._updateStageGeometry(dt);
+    this._updateTempBarricades(dt);
     this._updatePlayer(dt);
     this._updateQuakeCycle(dt);
     this._updateDebrisStrikes(dt);
@@ -2997,6 +3081,13 @@ class EarthquakeGame {
       for (const gate of this.dynamicGates) {
         if (gate.state === "sealed") {
           this._pushCircleFromRect(p, gate);
+        }
+      }
+
+      // Temporary aftershock-triggered blocked pathways
+      for (const tb of this.tempBarricades) {
+        if (tb.state === "active") {
+          this._pushCircleFromRect(p, tb);
         }
       }
 
@@ -3327,10 +3418,12 @@ class EarthquakeGame {
     const cfg = SECTOR_CONFIGS[this.sectorIndex];
     if (!cfg.quakesEnabled) {
       this.elQuakeBanner.hidden = true;
+      this.elQuakeBanner.className = "quake-banner";
       return;
     }
     const intenseMul = this.difficulty === "intense" ? 0.78 : 1;
     const isTraining = this.activeLayout.isTraining;
+    const isLevel2 = this.activeLayout.isLevel2;
     const warnDur = cfg.quakeWarningDuration || 2.0;
     const activeDur = cfg.quakeDuration || 3.2;
     const spawnEvery = cfg.quakeSpawnInterval || 0.92;
@@ -3339,11 +3432,14 @@ class EarthquakeGame {
     if (this.quakeActiveTimer > 0) {
       this.quakeActiveTimer -= dt;
       this.quakeSpawnTimer -= dt;
-      this.shakeTime = Math.max(this.shakeTime, 0.14);
+      this.shakeTime = Math.max(this.shakeTime, 0.18);
       this.shakeMagnitude = Math.max(this.shakeMagnitude, shakeMag);
       this.elQuakeBanner.hidden = false;
+      this.elQuakeBanner.className = "quake-banner is-danger";
       this.elQuakeBannerText.textContent = isTraining
         ? "Tremor in progress — watch falling debris & marked hazards"
+        : isLevel2
+        ? "SEVERE AFTERSHOCK — dodge ceiling strikes & blocked paths"
         : "Aftershock in progress — watch falling ceiling zones";
 
       if (this.quakeSpawnTimer <= 0) {
@@ -3354,18 +3450,27 @@ class EarthquakeGame {
       if (this.quakeActiveTimer <= 0) {
         this.quakeCooldown = cfg.quakeInterval * intenseMul;
         this.elQuakeBanner.hidden = true;
+        this.elQuakeBanner.className = "quake-banner";
       }
       return;
     }
 
     if (this.quakeWarningTimer > 0) {
       this.quakeWarningTimer -= dt;
-      this.shakeTime = Math.max(this.shakeTime, 0.1);
-      this.shakeMagnitude = Math.max(this.shakeMagnitude, isTraining ? 0.95 : 1.5);
+      this.quakeWarnBeepTimer -= dt;
+      this.shakeTime = Math.max(this.shakeTime, 0.12);
+      this.shakeMagnitude = Math.max(this.shakeMagnitude, isTraining ? 0.95 : isLevel2 ? 2.4 : 1.5);
       this.elQuakeBanner.hidden = false;
+      this.elQuakeBanner.className = "quake-banner is-warn";
       this.elQuakeBannerText.textContent = isTraining
         ? `Tremor warning · ${this.quakeWarningTimer.toFixed(1)}s — step clear of warnings`
+        : isLevel2
+        ? `EARTHQUAKE WARNING · ${this.quakeWarningTimer.toFixed(1)}s — brace & clear narrow paths`
         : `Aftershock warning · ${this.quakeWarningTimer.toFixed(1)}s`;
+      if (isLevel2 && this.quakeWarnBeepTimer <= 0) {
+        this.sound.playAlertBeep(false);
+        this.quakeWarnBeepTimer = 0.72;
+      }
       if (this.quakeWarningTimer <= 0) {
         this.quakeActiveTimer = activeDur;
         this.quakeSpawnTimer = 0.15;
@@ -3374,6 +3479,10 @@ class EarthquakeGame {
         if (nextUnstable) {
           this._startUnstableWarning(nextUnstable);
         }
+        // Trigger temporary blocked pathways during Level 2 aftershocks
+        if (this.activeLayout.tempBarricadePoints && this.activeLayout.tempBarricadePoints.length > 0) {
+          this._triggerTempBarricades(cfg.tempBarricadesPerQuake || 1);
+        }
       }
       return;
     }
@@ -3381,15 +3490,105 @@ class EarthquakeGame {
     // Show structural shift warning inside shared bottom banner when no tremor is overriding it
     if (this.stageShiftWarning && this.dynamicGates.length > 0) {
       this.elQuakeBanner.hidden = false;
+      this.elQuakeBanner.className = "quake-banner is-shift";
       this.elQuakeBannerText.textContent = `Pathways shifting · ${this.stageShiftTimer.toFixed(1)}s — clear amber gates`;
+    } else if (this.tempBarricades.some((tb) => tb.state === "warning")) {
+      const soonest = this.tempBarricades
+        .filter((tb) => tb.state === "warning")
+        .reduce((a, b) => (a.warnTimer < b.warnTimer ? a : b));
+      this.elQuakeBanner.hidden = false;
+      this.elQuakeBanner.className = "quake-banner is-warn";
+      this.elQuakeBannerText.textContent = `Pathway blocking · ${Math.max(0, soonest.warnTimer).toFixed(1)}s — reroute clear`;
     } else {
       this.elQuakeBanner.hidden = true;
+      this.elQuakeBanner.className = "quake-banner";
     }
 
     this.quakeCooldown -= dt;
     if (this.quakeCooldown <= 0) {
       this.quakeWarningTimer = warnDur;
+      this.quakeWarnBeepTimer = 0.15;
+      this.shakeTime = Math.max(this.shakeTime, 0.12);
+      this.shakeMagnitude = Math.max(this.shakeMagnitude, isTraining ? 0.95 : isLevel2 ? 2.4 : 1.5);
+      this.elQuakeBanner.hidden = false;
+      this.elQuakeBanner.className = "quake-banner is-warn";
+      this.elQuakeBannerText.textContent = isTraining
+        ? `Tremor warning · ${this.quakeWarningTimer.toFixed(1)}s — step clear of warnings`
+        : isLevel2
+        ? `EARTHQUAKE WARNING · ${this.quakeWarningTimer.toFixed(1)}s — brace & clear narrow paths`
+        : `Aftershock warning · ${this.quakeWarningTimer.toFixed(1)}s`;
       this.sound.playQuakeWarning();
+    }
+  }
+
+  _triggerTempBarricades(count = 1) {
+    const pts = this.activeLayout.tempBarricadePoints || [];
+    if (!pts.length) return;
+    const candidates = pts.filter((pt) => {
+      if (this.tempBarricades.some((tb) => tb.id === pt.id)) return false;
+      if (pt.requireOpenGateId) {
+        const g = this.dynamicGates.find((gate) => gate.id === pt.requireOpenGateId);
+        if (g && g.state === "sealed") return false;
+      }
+      return true;
+    });
+    if (!candidates.length) return;
+    // Shuffle candidates for varied route pressure across aftershocks
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+    const chosen = candidates.slice(0, count);
+    for (const pt of chosen) {
+      this.tempBarricades.push({
+        ...pt,
+        state: "warning",
+        warnDur: 2.2,
+        warnTimer: 2.2,
+        activeDur: 8.5,
+        activeTimer: 8.5,
+      });
+    }
+    this.sound.playCreakWarning();
+  }
+
+  _updateTempBarricades(dt) {
+    const p = this.player;
+    for (let i = this.tempBarricades.length - 1; i >= 0; i--) {
+      const tb = this.tempBarricades[i];
+      if (tb.state === "warning") {
+        tb.warnTimer -= dt;
+        if (Math.random() < 0.08) {
+          this._spawnDust(tb.x + tb.w / 2, tb.y + tb.h / 2, 1, "#f59e0b", 26);
+        }
+        if (tb.warnTimer <= 0) {
+          tb.state = "active";
+          this.sound.playThud();
+          this._triggerShake(0.24, 4.4);
+          this._spawnDust(tb.x + tb.w / 2, tb.y + tb.h / 2, 14, "#94a3b8", 96);
+          if (this._circleHitsRect(p.x, p.y, p.radius, tb)) {
+            if (tb.horiz) {
+              const midY = tb.y + tb.h / 2;
+              p.y = p.y <= midY ? tb.y - p.radius - 2 : tb.y + tb.h + p.radius + 2;
+            } else {
+              const midX = tb.x + tb.w / 2;
+              p.x = p.x <= midX ? tb.x - p.radius - 2 : tb.x + tb.w + p.radius + 2;
+            }
+            this._damagePlayer(10, tb.x + tb.w / 2, tb.y + tb.h / 2);
+          }
+          this._showMessage(
+            "Pathway temporarily blocked — take an alternate route!",
+            "danger",
+            2.6
+          );
+        }
+      } else if (tb.state === "active") {
+        tb.activeTimer -= dt;
+        if (tb.activeTimer <= 0) {
+          this._spawnDust(tb.x + tb.w / 2, tb.y + tb.h / 2, 10, "#cbd5e1", 62);
+          this.tempBarricades.splice(i, 1);
+        }
+      }
     }
   }
 
@@ -3607,7 +3806,7 @@ class EarthquakeGame {
       this.flashAlpha = 0.08;
     } else {
       this.sound.playImpact();
-      this._triggerShake(0.3, 8.5);
+      this._triggerShake(0.34, cfg.debrisImpactShake || 8.5);
       this.hitstopTimer = 0.04;
       this.flashAlpha = 0.16;
     }
@@ -3685,6 +3884,9 @@ class EarthquakeGame {
     }
     for (const gate of this.dynamicGates) {
       if (this._circleHitsRect(x, y, pad, gate)) return true;
+    }
+    for (const tb of this.tempBarricades) {
+      if (this._circleHitsRect(x, y, pad, tb)) return true;
     }
     return false;
   }
@@ -4019,12 +4221,20 @@ class EarthquakeGame {
 
   _computeSectorBonuses() {
     const cfg = SECTOR_CONFIGS[this.sectorIndex];
-    const parSeconds = this.activeLayout.isTraining ? 180 : 220;
     const maxTimeBonus = this.activeLayout.isTraining ? 300 : 350;
-    const timeBonus = Math.max(
-      0,
-      Math.round(((parSeconds - this.sectorElapsedTime) / parSeconds) * maxTimeBonus)
-    );
+    let timeBonus = 0;
+    if (this.sectorTimeLimit > 0) {
+      timeBonus = Math.max(
+        0,
+        Math.round((this.sectorTimeRemaining / this.sectorTimeLimit) * maxTimeBonus)
+      );
+    } else {
+      const parSeconds = this.activeLayout.isTraining ? 180 : 220;
+      timeBonus = Math.max(
+        0,
+        Math.round(((parSeconds - this.sectorElapsedTime) / parSeconds) * maxTimeBonus)
+      );
+    }
     const healthBonus = Math.round(Math.max(0, this.player.hp) * 2);
     const totalEarned =
       this.sectorLocatePts + this.sectorRescuePts + this.sectorRubblePts + timeBonus + healthBonus;
@@ -4089,17 +4299,24 @@ class EarthquakeGame {
 
   _checkOutcome() {
     if (this.sectorClearPending) return;
-    if (this.player.hp <= 0 || this.totalLosses >= MAX_LOSSES) {
+    const timedOut = this.sectorTimeLimit > 0 && this.sectorTimeRemaining <= 0;
+    if (this.player.hp <= 0 || this.totalLosses >= MAX_LOSSES || timedOut) {
       this._saveBestScore();
       this.sound.playGameOver();
-      this.elEndKicker.textContent = "Mission Failed";
+      this.elQuakeBanner.hidden = true;
+      this.elQuakeBanner.className = "quake-banner";
+      this.elEndKicker.textContent = timedOut ? "Time Expired" : "Mission Failed";
       this.elEndKicker.className = "modal-kicker kicker-crimson";
-      this.elEndTitle.textContent =
-        this.player.hp <= 0 ? "Unit Incapacitated" : "Casualty Limit Reached";
-      this.elEndDesc.textContent =
-        this.player.hp <= 0
-          ? "Responder suit failed under sustained impact. Regroup and redeploy."
-          : "Three survivors were lost before evacuation could be completed.";
+      this.elEndTitle.textContent = timedOut
+        ? "Structural Collapse"
+        : this.player.hp <= 0
+        ? "Unit Incapacitated"
+        : "Casualty Limit Reached";
+      this.elEndDesc.textContent = timedOut
+        ? "The countdown reached zero before every survivor could be located and evacuated."
+        : this.player.hp <= 0
+        ? "Responder suit failed under sustained impact. Regroup and redeploy."
+        : "Three survivors were lost before evacuation could be completed.";
       this.elEndLocated.textContent = String(this.totalLocated);
       this.elEndSaved.textContent = String(this.totalSaved);
       this.elEndLosses.textContent = String(this.totalLosses);
@@ -4112,12 +4329,14 @@ class EarthquakeGame {
     const remaining = this.survivors.some(
       (s) => s.state === "waiting" || s.state === "carried"
     );
-    const allLocatedForLevel1 = !this.activeLayout.isTraining || this.sectorLocated >= cfg.survivorsTotal;
+    const requireAllLocated = this.activeLayout.isTraining || this.activeLayout.isLevel2;
+    const allLocatedForSector = !requireAllLocated || this.sectorLocated >= cfg.survivorsTotal;
 
-    if (!remaining && allLocatedForLevel1) {
+    if (!remaining && allLocatedForSector) {
       this.sectorClearPending = true;
       this.sectorClearDelay = 0.78;
       this.elQuakeBanner.hidden = true;
+      this.elQuakeBanner.className = "quake-banner";
       this.sound.playExtract();
     }
   }
@@ -4184,7 +4403,21 @@ class EarthquakeGame {
     this.elHudHpText.textContent = String(Math.round(this.player.hp));
 
     this.elHudScore.textContent = this.score.toLocaleString();
-    this.elHudTimer.textContent = formatTime(this.elapsedTime);
+    if (this.sectorTimeLimit > 0) {
+      if (this.elHudTimerLabel) this.elHudTimerLabel.textContent = "Time Left";
+      this.elHudTimer.textContent = formatTime(this.sectorTimeRemaining);
+      if (this.sectorTimeRemaining <= 20) {
+        this.elHudTimer.className = "hud-value is-crit";
+      } else if (this.sectorTimeRemaining <= 45) {
+        this.elHudTimer.className = "hud-value is-warn";
+      } else {
+        this.elHudTimer.className = "hud-value";
+      }
+    } else {
+      if (this.elHudTimerLabel) this.elHudTimerLabel.textContent = "Time";
+      this.elHudTimer.textContent = formatTime(this.elapsedTime);
+      this.elHudTimer.className = "hud-value";
+    }
   }
 
   /* ==============================================================
@@ -4227,6 +4460,7 @@ class EarthquakeGame {
     this._drawShiftingPlatforms(ctx);
     this._drawFloorCracks(ctx);
     this._drawDynamicGates(ctx);
+    this._drawTempBarricades(ctx);
     this._drawRescueZones(ctx);
     this._drawMovingDebris(ctx);
     this._drawUnstableProps(ctx);
@@ -4238,6 +4472,7 @@ class EarthquakeGame {
     this._drawDetectionOverlay(ctx);
     this._drawPlayer(ctx);
     this._drawEmergencyLighting(ctx);
+    this._drawWarningOverlay(ctx);
     this._drawParticles(ctx);
     this._drawFloatTexts(ctx);
     this._drawAmbientDust(ctx);
@@ -5319,6 +5554,123 @@ class EarthquakeGame {
       ctx.arc(l.x, l.y, l.r, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  _drawTempBarricades(ctx) {
+    for (const tb of this.tempBarricades) {
+      const cx = tb.x + tb.w / 2;
+      const cy = tb.y + tb.h / 2;
+
+      if (tb.state === "warning") {
+        const prog = clamp(1 - tb.warnTimer / tb.warnDur, 0, 1);
+        const pulse = this.prefersReducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(this.globalTime * 16);
+        ctx.fillStyle = `rgba(245, 158, 11, ${0.18 + pulse * 0.24})`;
+        ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
+
+        ctx.save();
+        ctx.strokeStyle = "#fbbf24";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(tb.x, tb.y, tb.w, tb.h);
+        ctx.restore();
+
+        // Compact non-hue-only warning badge + progress bar
+        const labelW = 76;
+        const labelY = Math.max(96, tb.y - 18);
+        ctx.fillStyle = "rgba(11, 15, 20, 0.92)";
+        ctx.fillRect(cx - labelW / 2, labelY, labelW, 14);
+        ctx.fillStyle = "#f59e0b";
+        ctx.fillRect(cx - labelW / 2, labelY + 12, labelW * prog, 2);
+        ctx.font = "700 7.5px 'IBM Plex Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("! BLOCKED SOON", cx, labelY + 6.5);
+      } else if (tb.state === "active") {
+        const timeFrac = clamp(tb.activeTimer / tb.activeDur, 0, 1);
+        ctx.fillStyle = "#292524";
+        ctx.fillRect(tb.x, tb.y, tb.w, tb.h);
+
+        // Diagonal crimson/amber barricade stripes
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(tb.x + 2, tb.y + 2, tb.w - 4, tb.h - 4);
+        ctx.clip();
+        ctx.strokeStyle = "rgba(239, 68, 68, 0.65)";
+        ctx.lineWidth = 3.2;
+        if (tb.horiz) {
+          for (let sx = tb.x - 12; sx < tb.x + tb.w + 12; sx += 12) {
+            ctx.beginPath();
+            ctx.moveTo(sx, tb.y + tb.h);
+            ctx.lineTo(sx + 10, tb.y);
+            ctx.stroke();
+          }
+        } else {
+          for (let sy = tb.y - 12; sy < tb.y + tb.h + 12; sy += 12) {
+            ctx.beginPath();
+            ctx.moveTo(tb.x, sy);
+            ctx.lineTo(tb.x + tb.w, sy + 10);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(tb.x, tb.y, tb.w, tb.h);
+
+        // Compact remaining-block timer bar & badge
+        const badgeW = 58;
+        const badgeY = Math.max(96, tb.y - 16);
+        ctx.fillStyle = "rgba(11, 15, 20, 0.92)";
+        ctx.fillRect(cx - badgeW / 2, badgeY, badgeW, 13);
+        ctx.fillStyle = "#ef4444";
+        ctx.fillRect(cx - badgeW / 2, badgeY + 11, badgeW * timeFrac, 2);
+        ctx.fillStyle = "#fecaca";
+        ctx.font = "700 7.5px 'IBM Plex Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`X ${Math.ceil(tb.activeTimer)}s`, cx, badgeY + 6);
+      }
+    }
+  }
+
+  _drawWarningOverlay(ctx) {
+    const isDangerQuake = this.quakeActiveTimer > 0 && !this.activeLayout.isTraining;
+    const isWarnQuake = this.quakeWarningTimer > 0 && !this.activeLayout.isTraining;
+    const isCritTime = this.sectorTimeLimit > 0 && this.sectorTimeRemaining <= 20 && this.sectorTimeRemaining > 0;
+    const isWarnTime = this.sectorTimeLimit > 0 && this.sectorTimeRemaining <= 45 && this.sectorTimeRemaining > 20;
+
+    if (!isDangerQuake && !isWarnQuake && !isCritTime && !isWarnTime) return;
+
+    const crimson = isDangerQuake || isCritTime;
+    const speed = crimson ? 9.5 : 5.2;
+    const pulse = this.prefersReducedMotion ? 0.65 : 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(this.globalTime * speed));
+    const borderAlpha = crimson ? 0.38 * pulse + 0.14 : 0.28 * pulse + 0.08;
+    const color = crimson ? `rgba(239, 68, 68, ${borderAlpha.toFixed(3)})` : `rgba(245, 158, 11, ${borderAlpha.toFixed(3)})`;
+
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = crimson ? 6 : 4;
+    ctx.strokeRect(59, 81, 1162, 596);
+
+    // Subtle pulsing corner hazard beacons on the building frame
+    const corners = [
+      [64, 86],
+      [1216, 86],
+      [64, 672],
+      [1216, 672],
+    ];
+    for (const [bx, by] of corners) {
+      const r = crimson ? 26 : 18;
+      const g = ctx.createRadialGradient(bx, by, 2, bx, by, r);
+      g.addColorStop(0, crimson ? `rgba(239, 68, 68, ${(0.55 * pulse).toFixed(3)})` : `rgba(245, 158, 11, ${(0.42 * pulse).toFixed(3)})`);
+      g.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(bx, by, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   _drawParticles(ctx) {

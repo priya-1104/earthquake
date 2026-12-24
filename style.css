@@ -147,6 +147,24 @@ button:focus-visible {
   color: var(--accent-crimson);
 }
 
+.hud-value.is-warn {
+  color: var(--accent-amber);
+}
+
+.hud-value.is-crit {
+  color: var(--accent-crimson);
+  animation: timer-pulse 0.85s ease-in-out infinite;
+}
+
+@keyframes timer-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
 .hud-divider {
   width: 1px;
   height: 24px;
@@ -259,6 +277,24 @@ button:focus-visible {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+.quake-banner.is-warn {
+  background: rgba(30, 22, 10, 0.94);
+  border-color: rgba(245, 158, 11, 0.78);
+  color: #fde68a;
+}
+
+.quake-banner.is-shift {
+  background: rgba(14, 24, 34, 0.94);
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fde68a;
+}
+
+.quake-banner.is-danger {
+  background: rgba(40, 12, 14, 0.95);
+  border-color: rgba(239, 68, 68, 0.88);
+  color: #fecaca;
 }
 
 .signal-row {
