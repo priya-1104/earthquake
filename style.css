@@ -255,6 +255,156 @@ button:focus-visible {
   color: var(--accent-amber);
 }
 
+.survivor-tracker {
+  position: fixed;
+  left: 18px;
+  bottom: 10px;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 12;
+  max-width: calc(100vw - 36px);
+  flex-wrap: wrap;
+}
+
+.surv-chip {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 92px;
+  padding: 5px 8px 4px;
+  background: rgba(11, 15, 20, 0.94);
+  border: 1px dashed rgba(148, 163, 184, 0.34);
+  border-radius: 4px;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.surv-chip-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 1;
+}
+
+.surv-id {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: 0.03em;
+}
+
+.surv-room {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.surv-chip-mid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 1;
+}
+
+.surv-status {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.surv-pct {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.surv-bar-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 1px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+}
+
+.surv-bar-fill {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  background: var(--text-secondary);
+  transition: transform 140ms linear, background-color 140ms ease;
+}
+
+.surv-chip.is-signal {
+  border-style: solid;
+  border-color: rgba(245, 158, 11, 0.78);
+  background: rgba(30, 22, 10, 0.94);
+}
+.surv-chip.is-signal .surv-status {
+  color: #fde68a;
+}
+
+.surv-chip.is-trapped {
+  border-style: solid;
+  border-color: rgba(245, 158, 11, 0.85);
+}
+.surv-chip.is-trapped .surv-status {
+  color: var(--accent-amber);
+}
+
+.surv-chip.is-located {
+  border-style: solid;
+  border-color: rgba(245, 158, 11, 0.65);
+}
+.surv-chip.is-located .surv-status {
+  color: #fde68a;
+}
+
+.surv-chip.is-escort {
+  border-style: solid;
+  border-color: rgba(16, 185, 129, 0.9);
+  background: rgba(8, 28, 22, 0.94);
+}
+.surv-chip.is-escort .surv-status {
+  color: #6ee7b7;
+}
+
+.surv-chip.is-saved {
+  border-style: solid;
+  border-color: rgba(16, 185, 129, 0.6);
+  background: rgba(10, 24, 19, 0.92);
+}
+.surv-chip.is-saved .surv-id,
+.surv-chip.is-saved .surv-status {
+  color: var(--accent-emerald);
+}
+
+.surv-chip.is-lost {
+  border-style: solid;
+  border-color: rgba(239, 68, 68, 0.75);
+  background: rgba(32, 12, 14, 0.92);
+}
+.surv-chip.is-lost .surv-id,
+.surv-chip.is-lost .surv-status {
+  color: var(--accent-crimson);
+}
+
+.surv-chip.is-critical {
+  border-color: rgba(239, 68, 68, 0.9);
+  animation: timer-pulse 0.85s ease-in-out infinite;
+}
+
 .hud-bottom {
   display: flex;
   align-items: flex-end;

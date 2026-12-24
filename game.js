@@ -48,7 +48,7 @@ const SECTOR_CONFIGS = [
   {
     name: "Level 2 · Collapsed Wing",
     layoutKey: "level2",
-    survivorsTotal: 7,
+    survivorsTotal: 4,
     trappedCount: 3,
     extraRubble: 0, // Level 2 places crafted largeRubble choke-point obstacles directly
     timeLimit: 180, // 03:00 countdown on Standard
@@ -68,7 +68,7 @@ const SECTOR_CONFIGS = [
     maxQuakeRubble: 5,
     tempBarricadesPerQuake: 2,
     ventCount: 3,
-    drainRate: 1.4,
+    drainRate: 1.55,
   },
   {
     name: "Floor 3",
@@ -483,6 +483,8 @@ const LEVEL2_LAYOUT = {
     { id: 810, x: 428, y: 410, radius: 22, hp: 105, seed: 411, isLarge: true },
     { id: 811, x: 852, y: 342, radius: 22, hp: 105, seed: 522, isLarge: true },
     { id: 812, x: 322, y: 506, radius: 21, hp: 95, seed: 633, isLarge: true },
+    { id: 813, x: 318, y: 179, radius: 20, hp: 95, seed: 744, isLarge: true },
+    { id: 814, x: 966, y: 166, radius: 20, hp: 95, seed: 855, isLarge: true },
   ],
   // Dynamic warning cracks in side corridors
   floorCracks: [
@@ -545,17 +547,44 @@ const LEVEL2_LAYOUT = {
     { x: 1113, y: 600, r: 150, color: "16,185,129", phase: 2.4, flicker: false },
   ],
   spawnPoints: [
-    { x: 214, y: 248 }, // Server Vault lower aisle
-    { x: 632, y: 204 }, // Collapsed Atrium center bridge
-    { x: 508, y: 122 }, // Collapsed Atrium north ledge
-    { x: 760, y: 254 }, // Collapsed Atrium south ledge
-    { x: 1056, y: 246 }, // Archive Annex lower-mid
-    { x: 1086, y: 154 }, // Archive Annex upper aisle
-    { x: 256, y: 368 }, // West Stairwell Hall
-    { x: 640, y: 328 }, // Central Concourse north narrow lane
-    { x: 640, y: 418 }, // Central Concourse south narrow lane
-    { x: 1044, y: 344 }, // Generator Bay
-    { x: 1094, y: 508 }, // East Triage entry
+    {
+      x: 196,
+      y: 180,
+      callsign: "S1",
+      shortRoom: "Vault",
+      trapped: true,
+      rubbleHp: 120,
+      isLarge: true,
+      hiddenSignal: true,
+    }, // Server Vault behind unstable cabinet & floor crack
+    {
+      x: 632,
+      y: 204,
+      callsign: "S2",
+      shortRoom: "Atrium",
+      trapped: false,
+      hiddenSignal: true,
+    }, // Collapsed Atrium island between broken floor pits & shifting bridges
+    {
+      x: 1064,
+      y: 186,
+      callsign: "S3",
+      shortRoom: "Annex",
+      trapped: true,
+      rubbleHp: 135,
+      isLarge: true,
+      hiddenSignal: true,
+    }, // Archive Annex behind moving slab, gate, rack & rubble choke
+    {
+      x: 1034,
+      y: 344,
+      callsign: "S4",
+      shortRoom: "Gen Bay",
+      trapped: true,
+      rubbleHp: 115,
+      isLarge: true,
+      hiddenSignal: true,
+    }, // Generator Bay near boiler, steam vent & east gate
   ],
   ventPoints: [
     { x: 224, y: 416, cycle: 7.4, offset: 1.4 },
@@ -567,7 +596,7 @@ const LEVEL2_LAYOUT = {
     { x: 478, y: 610 },
     { x: 632, y: 248 },
   ],
-  fixedSpawns: false,
+  fixedSpawns: true,
 };
 
 // Two clearly marked rescue zones inside the building interior
@@ -1206,6 +1235,8 @@ class EarthquakeGame {
     this.elActionHintText = document.getElementById("action-hint-text");
     this.elTitleBest = document.getElementById("title-best-score");
     this.elTutorialCard = document.getElementById("tutorial-card");
+    this.elSurvivorTracker = document.getElementById("survivor-tracker");
+    this.survivorChipEls = [];
     this.elTutorialStepLabel = document.getElementById("tutorial-step-label");
     this.elTutorialTitle = document.getElementById("tutorial-title");
     this.elTutorialDesc = document.getElementById("tutorial-desc");
@@ -1527,33 +1558,40 @@ class EarthquakeGame {
 
     for (let i = 0; i < cfg.survivorsTotal; i++) {
       const pt = pool[i % pool.length];
-      const trapped = i < cfg.trappedCount;
+      const trapped = pt.trapped !== undefined ? Boolean(pt.trapped) : i < cfg.trappedCount;
       const survivorId = i + 1;
+      const callsign = pt.callsign || `S${survivorId}`;
+      const shortRoom = pt.shortRoom || this._getRoomName(pt.x, pt.y).split(" ")[0];
       const roomName = this._getRoomName(pt.x, pt.y);
       let rubbleId = null;
 
       if (trapped) {
         rubbleId = survivorId * 10;
+        const rHp = pt.rubbleHp || 100;
         this.rubble.push({
           id: rubbleId,
           x: pt.x,
           y: pt.y,
-          radius: 26,
-          hp: 100,
-          maxHp: 100,
+          radius: pt.isLarge ? 25 : 26,
+          hp: rHp,
+          maxHp: rHp,
           seed: Math.floor(rng() * 1000),
           hitFlash: 0,
           hasSurvivor: true,
+          isLarge: Boolean(pt.isLarge),
         });
       }
 
       this.survivors.push({
         id: survivorId,
+        callsign,
+        shortRoom,
         x: pt.x,
         y: pt.y,
         radius: 12,
         roomName,
         trapped,
+        hiddenSignal: Boolean(pt.hiddenSignal),
         located: false, // Hidden until responder detects and interacts with E
         rubbleId,
         state: "waiting",
@@ -1562,6 +1600,7 @@ class EarthquakeGame {
         pulsePhase: rng() * Math.PI * 2,
       });
     }
+    this._buildSurvivorTracker();
 
     // Extra non-blocking rubble obstacles only on higher floors
     const extraCount = cfg.extraRubble || 0;
@@ -1619,7 +1658,7 @@ class EarthquakeGame {
 
     if (this.activeLayout.isLevel2) {
       this._showMessage(
-        "Collapsed Wing: Navigate broken floors & narrow paths — 3 rescue bays active!",
+        "Collapsed Wing: Track 4 hidden signals (S1–S4) across unstable rooms before time runs out!",
         "signal",
         4.6
       );
@@ -3354,7 +3393,7 @@ class EarthquakeGame {
         surv.trapped = false;
         surv.stability = Math.min(100, surv.stability + 18);
         this._showMessage(
-          `Trapped survivor freed in ${surv.roomName} — escort to Exit or Triage!`,
+          `${surv.callsign} freed in ${surv.roomName} — escort to Exit or Triage!`,
           "success",
           2.6
         );
@@ -3392,21 +3431,22 @@ class EarthquakeGame {
     if (!silent) {
       this.sound.playLocate();
       const leftToLocate = total - this.sectorLocated;
+      const tag = surv.callsign || "Survivor";
       if (leftToLocate === 0) {
         this._showMessage(
-          `All ${total} survivors located! Escort remaining survivors to the ${this.activeLayout.isTraining ? "Safe Exit Zone" : "Exit or Triage Bay"}.`,
+          `All ${total} survivors located (${tag} confirmed)! Escort remaining survivors to the ${this.activeLayout.isTraining ? "Safe Exit Zone" : "Exit or Triage Bay"}.`,
           "success",
           3.8
         );
       } else if (surv.trapped) {
         this._showMessage(
-          `Survivor ${this.sectorLocated}/${total} located under rubble in ${surv.roomName} — hold E or Space to clear!`,
+          `${tag} (${this.sectorLocated}/${total}) located under rubble in ${surv.roomName} — hold E or Space to clear!`,
           "success",
           3.0
         );
       } else {
         this._showMessage(
-          `Survivor ${this.sectorLocated}/${total} located in ${surv.roomName} (${leftToLocate} left) — press E or step close to escort!`,
+          `${tag} (${this.sectorLocated}/${total}) located in ${surv.roomName} (${leftToLocate} left) — press E or step close to escort!`,
           "success",
           3.0
         );
@@ -4108,13 +4148,13 @@ class EarthquakeGame {
             );
           } else if (unlocatedLeft > 0) {
             this._showMessage(
-              `Rescue progress: ${this.sectorSaved}/${total} saved — ${unlocatedLeft} survivor${unlocatedLeft > 1 ? "s" : ""} still unlocated!`,
+              `${s.callsign} saved (${this.sectorSaved}/${total}) — ${unlocatedLeft} signal${unlocatedLeft > 1 ? "s" : ""} still unlocated!`,
               "success",
               3.0
             );
           } else {
             this._showMessage(
-              `Rescue progress: ${this.sectorSaved}/${total} saved — ${savedLeft} left to escort!`,
+              `${s.callsign} saved (${this.sectorSaved}/${total}) — ${savedLeft} left to escort!`,
               "success",
               2.6
             );
@@ -4258,6 +4298,8 @@ class EarthquakeGame {
       if (this.elSectorDesc) {
         this.elSectorDesc.textContent = isLevel1
           ? "All three survivors were located and escorted safely to the Exit Zone."
+          : this.activeLayout.isLevel2
+          ? "All four survivors were located, freed from the unstable wing, and evacuated safely."
           : `All evacuations on ${cfg.name} are finished. Proceed to the next floor.`;
       }
       this.elSectorLocated.textContent = `${this.sectorLocated} / ${cfg.survivorsTotal}`;
@@ -4417,6 +4459,145 @@ class EarthquakeGame {
       if (this.elHudTimerLabel) this.elHudTimerLabel.textContent = "Time";
       this.elHudTimer.textContent = formatTime(this.elapsedTime);
       this.elHudTimer.className = "hud-value";
+    }
+
+    this._syncSurvivorTracker();
+  }
+
+  _buildSurvivorTracker() {
+    this.survivorChipEls = [];
+    if (!this.elSurvivorTracker) return;
+    if (!this.activeLayout.isLevel2) {
+      this.elSurvivorTracker.hidden = true;
+      this.elSurvivorTracker.innerHTML = "";
+      return;
+    }
+    this.elSurvivorTracker.hidden = false;
+    this.elSurvivorTracker.innerHTML = "";
+    for (const s of this.survivors) {
+      const chip = document.createElement("div");
+      chip.className = "surv-chip";
+
+      const top = document.createElement("div");
+      top.className = "surv-chip-top";
+      const idEl = document.createElement("span");
+      idEl.className = "surv-id";
+      idEl.textContent = s.callsign || `S${s.id}`;
+      const roomEl = document.createElement("span");
+      roomEl.className = "surv-room";
+      roomEl.textContent = s.shortRoom || "";
+      top.appendChild(idEl);
+      top.appendChild(roomEl);
+
+      const mid = document.createElement("div");
+      mid.className = "surv-chip-mid";
+      const statusEl = document.createElement("span");
+      statusEl.className = "surv-status";
+      statusEl.textContent = "HIDDEN";
+      const pctEl = document.createElement("span");
+      pctEl.className = "surv-pct";
+      pctEl.textContent = "--";
+      mid.appendChild(statusEl);
+      mid.appendChild(pctEl);
+
+      const barTrack = document.createElement("div");
+      barTrack.className = "surv-bar-track";
+      const barFill = document.createElement("div");
+      barFill.className = "surv-bar-fill";
+      barTrack.appendChild(barFill);
+
+      chip.appendChild(top);
+      chip.appendChild(mid);
+      chip.appendChild(barTrack);
+      this.elSurvivorTracker.appendChild(chip);
+
+      this.survivorChipEls.push({
+        id: s.id,
+        chip,
+        statusEl,
+        pctEl,
+        barFill,
+      });
+    }
+  }
+
+  _syncSurvivorTracker() {
+    if (!this.elSurvivorTracker) return;
+    if (!this.activeLayout.isLevel2 || this.survivorChipEls.length === 0) {
+      this.elSurvivorTracker.hidden = true;
+      return;
+    }
+    this.elSurvivorTracker.hidden = false;
+
+    for (const ref of this.survivorChipEls) {
+      const s = this.survivors.find((item) => item.id === ref.id);
+      if (!s) continue;
+      const pct = clamp(s.stability / 100, 0, 1);
+      const pctNum = Math.round(clamp(s.stability, 0, 100));
+      const isPinged =
+        !s.located &&
+        s.state === "waiting" &&
+        this.detectTarget &&
+        this.detectTarget.id === s.id &&
+        this.detectStrength >= 1;
+
+      let cls = "surv-chip";
+      let label = "HIDDEN";
+      let pctText = "--";
+      let barColor = "#64748b";
+      let barScale = 0;
+
+      if (s.state === "rescued") {
+        cls += " is-saved";
+        label = "SAVED";
+        pctText = "OK";
+        barColor = "#10b981";
+        barScale = 1;
+      } else if (s.state === "lost") {
+        cls += " is-lost";
+        label = "LOST";
+        pctText = "X";
+        barColor = "#ef4444";
+        barScale = 1;
+      } else if (s.state === "carried") {
+        cls += " is-escort";
+        label = "ESCORT";
+        pctText = `${pctNum}%`;
+        barColor = pct > 0.55 ? "#10b981" : pct > 0.28 ? "#f59e0b" : "#ef4444";
+        barScale = pct;
+      } else if (s.located && s.trapped) {
+        cls += " is-trapped";
+        label = "TRAPPED";
+        pctText = `${pctNum}%`;
+        barColor = pct > 0.55 ? "#10b981" : pct > 0.28 ? "#f59e0b" : "#ef4444";
+        barScale = pct;
+      } else if (s.located) {
+        cls += " is-located";
+        label = "LOCATED";
+        pctText = `${pctNum}%`;
+        barColor = pct > 0.55 ? "#10b981" : pct > 0.28 ? "#f59e0b" : "#ef4444";
+        barScale = pct;
+      } else if (isPinged) {
+        cls += " is-signal";
+        label = this.detectStrength === 3 ? "LOCK" : "SIGNAL";
+        pctText = "??";
+        barColor = this.detectStrength === 3 ? "#10b981" : "#f59e0b";
+        barScale = this.detectStrength / 3;
+      }
+
+      if (
+        (s.state === "waiting" || s.state === "carried") &&
+        s.located &&
+        pct <= 0.3
+      ) {
+        cls += " is-critical";
+      }
+
+      ref.chip.className = cls;
+      ref.statusEl.textContent = label;
+      ref.pctEl.textContent = pctText;
+      ref.barFill.style.transform = `scaleX(${barScale.toFixed(3)})`;
+      ref.barFill.style.backgroundColor = barColor;
     }
   }
 
@@ -5140,17 +5321,25 @@ class EarthquakeGame {
           ctx.fillStyle = "#f59e0b";
           ctx.font = "700 9px 'IBM Plex Mono', monospace";
           ctx.textAlign = "center";
-          ctx.fillText("TRAPPED", r.x, r.y - r.radius - 9);
-        } else if (surv && d < 175) {
-          // Faint acoustic knocking ripple from hidden trapped survivor
-          const pulse = (this.globalTime * 1.4) % 1;
-          ctx.strokeStyle = `rgba(245, 158, 11, ${(1 - pulse) * (d < 80 ? 0.72 : 0.35)})`;
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.arc(r.x, r.y, r.radius * 0.6 + pulse * 24, 0, Math.PI * 2);
-          ctx.stroke();
+          ctx.fillText(
+            surv.callsign ? `${surv.callsign} · TRAPPED` : "TRAPPED",
+            r.x,
+            r.y - r.radius - 9
+          );
+        } else if (surv) {
+          const detectRange = surv.hiddenSignal ? 140 : 175;
+          const burstWindow = !surv.hiddenSignal || d < 80 || Math.sin(this.globalTime * 2.1 + surv.pulsePhase) > 0.35;
+          if (d < detectRange && burstWindow) {
+            // Faint acoustic knocking ripple from hidden trapped survivor
+            const pulse = (this.globalTime * 1.4) % 1;
+            ctx.strokeStyle = `rgba(245, 158, 11, ${(1 - pulse) * (d < 80 ? 0.76 : 0.36)})`;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(r.x, r.y, r.radius * 0.6 + pulse * 24, 0, Math.PI * 2);
+            ctx.stroke();
+          }
 
-          if (d < 80) {
+          if (d < (surv.hiddenSignal ? 76 : 80)) {
             this._drawKeyBadge(ctx, r.x, r.y - r.radius - 14, "E");
           }
         }
@@ -5202,22 +5391,35 @@ class EarthquakeGame {
 
       // Hidden exposed survivor: subtle faint sound ripple until located via E key
       if (isWaiting && !s.located) {
-        // Always show a super quiet faint clue ring so players searching the building see hints
         const wave = (s.pulsePhase * 0.45) % 1;
-        const alphaScale = d < 80 ? 0.8 : d < 175 ? 0.46 : 0.22;
-        ctx.strokeStyle = `rgba(245, 158, 11, ${(1 - wave) * alphaScale})`;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, 10 + wave * (d < 80 ? 22 : 16), 0, Math.PI * 2);
-        ctx.stroke();
+        const burstOn = !s.hiddenSignal || d < 80 || Math.sin(this.globalTime * 2.0 + s.id * 1.7) > 0.3;
+        if (burstOn) {
+          const alphaScale = s.hiddenSignal
+            ? d < 76
+              ? 0.85
+              : d < 140
+              ? 0.44
+              : 0.14
+            : d < 80
+            ? 0.8
+            : d < 175
+            ? 0.46
+            : 0.22;
+          ctx.strokeStyle = `rgba(245, 158, 11, ${(1 - wave) * alphaScale})`;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, 10 + wave * (d < 80 ? 22 : 16), 0, Math.PI * 2);
+          ctx.stroke();
+        }
 
         // Low-contrast hidden silhouette shadow only revealed softly up close
-        ctx.fillStyle = d < 120 ? "rgba(226, 232, 240, 0.22)" : "rgba(148, 163, 184, 0.12)";
+        const silAlpha = s.hiddenSignal ? (d < 105 ? 0.24 : 0.05) : d < 120 ? 0.22 : 0.12;
+        ctx.fillStyle = `rgba(226, 232, 240, ${silAlpha})`;
         ctx.beginPath();
         ctx.arc(s.x, s.y, 10, 0, Math.PI * 2);
         ctx.fill();
 
-        if (d < 80) {
+        if (d < (s.hiddenSignal ? 76 : 80)) {
           // Crisp dashed inspection bracket + E key prompt
           ctx.save();
           ctx.strokeStyle = "#fbbf24";
@@ -5228,8 +5430,8 @@ class EarthquakeGame {
           ctx.stroke();
           ctx.restore();
           this._drawKeyBadge(ctx, s.x, s.y - 29, "E");
-        } else if (d < 165) {
-          ctx.fillStyle = "rgba(251, 191, 36, 0.72)";
+        } else if (d < (s.hiddenSignal ? 140 : 165) && burstOn) {
+          ctx.fillStyle = "rgba(251, 191, 36, 0.78)";
           ctx.font = "700 10px 'IBM Plex Mono', monospace";
           ctx.textAlign = "center";
           ctx.fillText("?", s.x, s.y + 3.5);
@@ -5284,7 +5486,12 @@ class EarthquakeGame {
           ctx.fillStyle = "#fca5a5";
           ctx.font = "700 9px 'IBM Plex Mono', monospace";
           ctx.textAlign = "center";
-          ctx.fillText("CRITICAL", s.x, s.y - 30);
+          ctx.fillText(s.callsign ? `${s.callsign} CRIT` : "CRITICAL", s.x, s.y - 30);
+        } else if (s.callsign && this.activeLayout.isLevel2 && d >= 80) {
+          ctx.fillStyle = "#fde68a";
+          ctx.font = "700 9px 'IBM Plex Mono', monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(s.callsign, s.x, s.y - 30);
         } else if (d < 80 && this.player.carrying.length < MAX_CARRY) {
           this._drawKeyBadge(ctx, s.x, s.y - 35, "E");
         }
@@ -5311,7 +5518,11 @@ class EarthquakeGame {
     }
     const p = this.player;
     const t = this.detectTarget;
-    const ang = Math.atan2(t.y - p.y, t.x - p.x);
+    const tremorJitter =
+      this.activeLayout.isLevel2 && this.quakeActiveTimer > 0 && !this.prefersReducedMotion
+        ? Math.sin(this.globalTime * 41) * 0.14
+        : 0;
+    const ang = Math.atan2(t.y - p.y, t.x - p.x) + tremorJitter;
     const arcRadius = 32;
     const color =
       this.detectStrength === 3
@@ -5330,7 +5541,7 @@ class EarthquakeGame {
     ctx.stroke();
 
     // Directional radar arc toward nearest hidden survivor
-    ctx.globalAlpha = 0.85;
+    ctx.globalAlpha = tremorJitter !== 0 ? 0.68 : 0.85;
     ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.arc(p.x, p.y, arcRadius, ang - 0.42, ang + 0.42);
