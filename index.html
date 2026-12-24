@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>G0979: Earthquake Response</title>
+    <meta
+      name="description"
+      content="A top-down emergency search-and-rescue HTML5 Canvas game set in a quake-damaged urban district."
+    />
+    <meta property="og:title" content="G0979: Earthquake Response" />
+    <meta
+      property="og:description"
+      content="A top-down emergency search-and-rescue HTML5 Canvas game set in a quake-damaged urban district."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="./assets/emblem.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="game-shell" class="game-shell">
+      <!-- Dedicated full-viewport Canvas container -->
+      <canvas id="game-canvas" aria-label="G0979 Earthquake Response game field"></canvas>
+
+      <!-- Active gameplay perimeter HUD (pointer-events: none) -->
+      <div id="hud" class="hud" hidden aria-live="polite">
+        <div class="hud-top">
+          <div class="hud-cluster hud-left">
+            <div class="hud-stat">
+              <span class="hud-label">Sector</span>
+              <span id="hud-sector" class="hud-value">1 / 3</span>
+            </div>
+            <div class="hud-divider" aria-hidden="true"></div>
+            <div class="hud-stat">
+              <span class="hud-label">Saved</span>
+              <span id="hud-saved" class="hud-value hud-emerald">0 / 5</span>
+            </div>
+            <div class="hud-divider" aria-hidden="true"></div>
+            <div class="hud-stat">
+              <span class="hud-label">Carrying</span>
+              <span id="hud-carrying" class="hud-value hud-amber">0 / 2</span>
+            </div>
+            <div class="hud-divider" aria-hidden="true"></div>
+            <div class="hud-stat">
+              <span class="hud-label">Losses</span>
+              <span id="hud-losses" class="hud-value hud-crimson">0 / 3</span>
+            </div>
+          </div>
+
+          <div class="hud-cluster hud-right">
+            <div class="hud-stat">
+              <span class="hud-label">Suit HP</span>
+              <div class="meter-row">
+                <div class="meter-track" role="progressbar" aria-label="Responder health">
+                  <div id="hud-hp-fill" class="meter-fill meter-hp"></div>
+                </div>
+                <span id="hud-hp-text" class="hud-value-sm">100</span>
+              </div>
+            </div>
+            <div class="hud-divider" aria-hidden="true"></div>
+            <div class="hud-stat">
+              <span class="hud-label">Score</span>
+              <span id="hud-score" class="hud-value">0</span>
+            </div>
+            <div class="hud-divider" aria-hidden="true"></div>
+            <div class="hud-stat">
+              <span class="hud-label">Time</span>
+              <span id="hud-timer" class="hud-value">00:00</span>
+            </div>
+            <div class="hud-actions">
+              <button
+                id="btn-mute"
+                type="button"
+                class="icon-btn"
+                aria-label="Toggle audio"
+                title="Mute / Unmute (M)"
+              >
+                <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <svg id="icon-sound-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <line x1="23" y1="9" x2="17" y2="15"></line>
+                  <line x1="17" y1="9" x2="23" y2="15"></line>
+                </svg>
+              </button>
+              <button
+                id="btn-pause"
+                type="button"
+                class="icon-btn"
+                aria-label="Pause game"
+                title="Pause (Esc)"
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+                  <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom subtle seismic bar & contextual prompt -->
+        <div class="hud-bottom">
+          <div id="quake-banner" class="quake-banner" hidden>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="2 12 6 12 9 4 13 20 16 10 18 12 22 12"></polyline>
+            </svg>
+            <span id="quake-banner-text">Aftershock approaching</span>
+          </div>
+          <div id="action-hint" class="action-hint" hidden>
+            <span id="action-hint-text">Hold Space to clear rubble</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- TITLE SCREEN -->
+      <section id="title-screen" class="title-screen" aria-label="G0979 Earthquake Response title screen">
+        <div class="title-backdrop">
+          <img
+            id="title-key-art"
+            src="/src/assets/images/earthquake_response_backdrop_1798079509243.jpg"
+            alt="Aerial night view of an earthquake-damaged urban sector lit by amber emergency lights"
+            referrerpolicy="no-referrer"
+            class="title-backdrop-img"
+          />
+          <div class="title-scrim" aria-hidden="true"></div>
+        </div>
+
+        <button
+          id="btn-title-mute"
+          type="button"
+          class="icon-btn title-mute-btn"
+          aria-label="Toggle audio"
+          title="Mute / Unmute (M)"
+        >
+          <svg class="title-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg class="title-sound-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+
+        <div class="title-content">
+          <div class="title-meta">
+            <span>Urban Search &amp; Rescue</span>
+            <span aria-hidden="true">·</span>
+            <span>3 Sectors</span>
+            <span aria-hidden="true">·</span>
+            <span id="title-best-score">Best 0</span>
+          </div>
+
+          <!-- Bespoke SVG Title Lockup -->
+          <div class="title-lockup">
+            <svg class="title-emblem" viewBox="0 0 56 56" width="52" height="52" fill="none" aria-hidden="true">
+              <path d="M28 4L48 12V28C48 40.4 39.6 49.4 28 53C16.4 49.4 8 40.4 8 28V12L28 4Z" fill="#141A22" fill-opacity="0.92" stroke="#F59E0B" stroke-width="2.5"/>
+              <path d="M14 29H20.5L24 19L29.5 38L33.5 26L36.5 29H42" stroke="#F59E0B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <div class="title-words">
+              <span class="title-code">G0979</span>
+              <h1 class="title-heading">Earthquake Response</h1>
+            </div>
+          </div>
+
+          <p class="title-summary">
+            Navigate fractured city blocks, clear collapsed debris, and carry trapped survivors back to the staging helipad before aftershocks hit.
+          </p>
+
+          <div class="difficulty-row" role="group" aria-label="Mission difficulty">
+            <button type="button" class="seg-btn is-active" data-difficulty="standard">
+              Standard
+            </button>
+            <button type="button" class="seg-btn" data-difficulty="intense">
+              High Intensity
+            </button>
+          </div>
+
+          <div class="title-cta-row">
+            <button id="btn-start" type="button" class="primary-btn">
+              Start Game
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="6 4 20 12 6 20 6 4"></polygon>
+              </svg>
+            </button>
+          </div>
+
+          <div class="controls-line">
+            WASD / Arrows Move <span aria-hidden="true">·</span> Space Clear Rubble / Action <span aria-hidden="true">·</span> Shift Sprint <span aria-hidden="true">·</span> Esc Pause
+          </div>
+        </div>
+      </section>
+
+      <!-- PAUSE MODAL -->
+      <div id="pause-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="modal-card">
+          <h2 id="pause-title" class="modal-title">Mission Paused</h2>
+          <p class="modal-desc">Sector timer and active aftershock cycles are held.</p>
+          <div class="modal-actions">
+            <button id="btn-resume" type="button" class="primary-btn">Resume</button>
+            <button id="btn-restart-pause" type="button" class="secondary-btn">Restart</button>
+            <button id="btn-exit-title" type="button" class="secondary-btn">Title Screen</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTOR CLEAR MODAL -->
+      <div id="sector-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="sector-title">
+        <div class="modal-card">
+          <div class="modal-kicker kicker-emerald">Extraction Complete</div>
+          <h2 id="sector-title" class="modal-title">Sector 1 Cleared</h2>
+          <div class="stats-grid">
+            <div class="stat-cell">
+              <span class="stat-cell-label">Survivors Saved</span>
+              <span id="sector-saved" class="stat-cell-value hud-emerald">5</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-cell-label">Rubble Cleared</span>
+              <span id="sector-rubble" class="stat-cell-value">0</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-cell-label">Sector Score</span>
+              <span id="sector-score" class="stat-cell-value hud-amber">0</span>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-next-sector" type="button" class="primary-btn">Next Sector</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- VICTORY / GAME OVER MODAL -->
+      <div id="end-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="end-title">
+        <div class="modal-card">
+          <div id="end-kicker" class="modal-kicker">Mission Report</div>
+          <h2 id="end-title" class="modal-title">All Sectors Secured</h2>
+          <p id="end-desc" class="modal-desc">Every rescue zone has been evacuated.</p>
+          <div class="stats-grid stats-grid-4">
+            <div class="stat-cell">
+              <span class="stat-cell-label">Saved</span>
+              <span id="end-saved" class="stat-cell-value hud-emerald">0</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-cell-label">Losses</span>
+              <span id="end-losses" class="stat-cell-value hud-crimson">0</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-cell-label">Score</span>
+              <span id="end-score" class="stat-cell-value hud-amber">0</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-cell-label">Best</span>
+              <span id="end-best" class="stat-cell-value">0</span>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-play-again" type="button" class="primary-btn">Play Again</button>
+            <button id="btn-end-title" type="button" class="secondary-btn">Title Screen</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./game.js"></script>
+  </body>
+</html>
