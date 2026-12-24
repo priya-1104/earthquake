@@ -40,12 +40,15 @@
             <div class="hud-divider" aria-hidden="true"></div>
             <div class="hud-stat">
               <span class="hud-label">Located</span>
-              <span id="hud-located" class="hud-value hud-amber">0 / 5</span>
+              <span id="hud-located" class="hud-value hud-amber">0 / 3</span>
             </div>
             <div class="hud-divider" aria-hidden="true"></div>
             <div class="hud-stat">
               <span class="hud-label">Saved</span>
-              <span id="hud-saved" class="hud-value hud-emerald">0 / 5</span>
+              <div class="progress-stat-row">
+                <span id="hud-saved" class="hud-value hud-emerald">0 / 3</span>
+                <div id="hud-rescue-track" class="rescue-track" role="progressbar" aria-label="Level rescue progress"></div>
+              </div>
             </div>
             <div class="hud-divider" aria-hidden="true"></div>
             <div class="hud-stat">
@@ -254,27 +257,59 @@
         </div>
       </div>
 
-      <!-- SECTOR CLEAR MODAL -->
+      <!-- SECTOR CLEAR / LEVEL 1 VICTORY MODAL -->
       <div id="sector-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="sector-title">
-        <div class="modal-card">
-          <div class="modal-kicker kicker-emerald">Extraction Complete</div>
-          <h2 id="sector-title" class="modal-title">Sector 1 Cleared</h2>
-          <div class="stats-grid">
+        <div class="modal-card modal-card-wide">
+          <div id="sector-kicker" class="modal-kicker kicker-emerald">Level 1 Complete</div>
+          <h2 id="sector-title" class="modal-title">Level 1 Victory</h2>
+          <p id="sector-desc" class="modal-desc">All three survivors were located and escorted safely to the Exit Zone.</p>
+          <div class="stats-grid stats-grid-4">
             <div class="stat-cell">
               <span class="stat-cell-label">Located</span>
-              <span id="sector-located" class="stat-cell-value hud-amber">5</span>
+              <span id="sector-located" class="stat-cell-value hud-amber">3 / 3</span>
             </div>
             <div class="stat-cell">
               <span class="stat-cell-label">Saved</span>
-              <span id="sector-saved" class="stat-cell-value hud-emerald">5</span>
+              <span id="sector-saved" class="stat-cell-value hud-emerald">3 / 3</span>
             </div>
             <div class="stat-cell">
-              <span class="stat-cell-label">Floor Score</span>
+              <span class="stat-cell-label">Time</span>
+              <span id="sector-time" class="stat-cell-value">00:00</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-cell-label">Total Score</span>
               <span id="sector-score" class="stat-cell-value">0</span>
             </div>
           </div>
+          <div id="sector-breakdown" class="score-breakdown" aria-label="Score calculation breakdown">
+            <div class="breakdown-row">
+              <span>Survivors Located</span>
+              <span id="bd-locate" class="breakdown-val">+0</span>
+            </div>
+            <div class="breakdown-row">
+              <span>Survivors Rescued</span>
+              <span id="bd-rescue" class="breakdown-val">+0</span>
+            </div>
+            <div class="breakdown-row">
+              <span>Debris Cleared</span>
+              <span id="bd-rubble" class="breakdown-val">+0</span>
+            </div>
+            <div class="breakdown-row">
+              <span>Time Bonus</span>
+              <span id="bd-time" class="breakdown-val">+0</span>
+            </div>
+            <div class="breakdown-row">
+              <span>Safety Bonus (Suit HP)</span>
+              <span id="bd-health" class="breakdown-val">+0</span>
+            </div>
+            <div class="breakdown-row breakdown-total">
+              <span>Floor Score Earned</span>
+              <span id="bd-total" class="breakdown-val">+0</span>
+            </div>
+          </div>
           <div class="modal-actions">
-            <button id="btn-next-sector" type="button" class="primary-btn">Next Sector</button>
+            <button id="btn-next-sector" type="button" class="primary-btn">Continue to Level 2</button>
+            <button id="btn-replay-sector" type="button" class="secondary-btn">Replay Level</button>
           </div>
         </div>
       </div>

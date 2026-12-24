@@ -664,6 +664,16 @@ class EarthquakeGame {
     this.sectorSaved = 0;
     this.sectorLocated = 0;
     this.sectorRubbleCleared = 0;
+    this.sectorElapsedTime = 0;
+    this.sectorLocatePts = 0;
+    this.sectorRescuePts = 0;
+    this.sectorRubblePts = 0;
+    this.scoreBeforeSector = 0;
+    this.savedBeforeSector = 0;
+    this.locatedBeforeSector = 0;
+    this.elapsedBeforeSector = 0;
+    this.sectorClearPending = false;
+    this.sectorClearDelay = 0;
     this.elapsedTime = 0;
 
     this.lastFrameTime = 0;
@@ -805,6 +815,7 @@ class EarthquakeGame {
     this.elHudSector = document.getElementById("hud-sector");
     this.elHudLocated = document.getElementById("hud-located");
     this.elHudSaved = document.getElementById("hud-saved");
+    this.elHudRescueTrack = document.getElementById("hud-rescue-track");
     this.elHudSignalBars = document.getElementById("hud-signal-bars");
     this.elHudSignalText = document.getElementById("hud-signal-text");
     this.elHudCarrying = document.getElementById("hud-carrying");
@@ -825,10 +836,21 @@ class EarthquakeGame {
     this.elTutorialKey = document.getElementById("tutorial-key");
     this.elTutorialProgress = document.getElementById("tutorial-progress");
 
+    this.elSectorKicker = document.getElementById("sector-kicker");
     this.elSectorTitle = document.getElementById("sector-title");
+    this.elSectorDesc = document.getElementById("sector-desc");
     this.elSectorLocated = document.getElementById("sector-located");
     this.elSectorSaved = document.getElementById("sector-saved");
+    this.elSectorTime = document.getElementById("sector-time");
     this.elSectorScore = document.getElementById("sector-score");
+    this.elBdLocate = document.getElementById("bd-locate");
+    this.elBdRescue = document.getElementById("bd-rescue");
+    this.elBdRubble = document.getElementById("bd-rubble");
+    this.elBdTime = document.getElementById("bd-time");
+    this.elBdHealth = document.getElementById("bd-health");
+    this.elBdTotal = document.getElementById("bd-total");
+    this.elBtnNextSector = document.getElementById("btn-next-sector");
+    this.elBtnReplaySector = document.getElementById("btn-replay-sector");
 
     this.elEndKicker = document.getElementById("end-kicker");
     this.elEndTitle = document.getElementById("end-title");
@@ -865,6 +887,12 @@ class EarthquakeGame {
       this.sound.unlock();
       this.startSector(this.sectorIndex + 1);
     });
+    if (this.elBtnReplaySector) {
+      this.elBtnReplaySector.addEventListener("click", () => {
+        this.sound.unlock();
+        this.replayCurrentSector();
+      });
+    }
     document.getElementById("btn-play-again").addEventListener("click", () => {
       this.sound.unlock();
       this.startNewGame();
@@ -992,8 +1020,18 @@ class EarthquakeGame {
   }
 
   returnToTitle() {
+    this.sectorClearPending = false;
+    this.sectorClearDelay = 0;
     this.setState(GameState.TITLE);
     this._updateTitleBest();
+  }
+
+  replayCurrentSector() {
+    this.score = this.scoreBeforeSector;
+    this.totalSaved = this.savedBeforeSector;
+    this.totalLocated = this.locatedBeforeSector;
+    this.elapsedTime = this.elapsedBeforeSector;
+    this.startSector(this.sectorIndex);
   }
 
   togglePause() {
@@ -1010,9 +1048,21 @@ class EarthquakeGame {
     const cfg = SECTOR_CONFIGS[this.sectorIndex];
     const intenseMul = this.difficulty === "intense" ? 0.78 : 1;
 
+    // Snapshot cumulative counters so Replay Level never double-counts
+    this.scoreBeforeSector = this.score;
+    this.savedBeforeSector = this.totalSaved;
+    this.locatedBeforeSector = this.totalLocated;
+    this.elapsedBeforeSector = this.elapsedTime;
+
     this.sectorSaved = 0;
     this.sectorLocated = 0;
     this.sectorRubbleCleared = 0;
+    this.sectorElapsedTime = 0;
+    this.sectorLocatePts = 0;
+    this.sectorRescuePts = 0;
+    this.sectorRubblePts = 0;
+    this.sectorClearPending = false;
+    this.sectorClearDelay = 0;
     this.messageTimer = 0;
     this.messageText = "";
     this.detectStrength = 0;
@@ -2041,12 +2091,33 @@ class EarthquakeGame {
   }
 
   _update(dt) {
-    this.elapsedTime += dt;
     this._updateAmbientDust(dt);
 
-    if (this.actionBufferTimer > 0) this.actionBufferTimer -= dt;
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
     if (this.flashAlpha > 0) this.flashAlpha = Math.max(0, this.flashAlpha - dt * 2.8);
+
+    // Hold a short celebratory beat after the final survivor is evacuated so the player sees the completion toast
+    if (this.sectorClearPending) {
+      this._updateParticles(dt);
+      this._updateFloatTexts(dt);
+      this._updateTutorial(dt);
+      this.sectorClearDelay -= dt;
+      if (this.messageTimer > 0 && this.messageText) {
+        this.elActionHint.hidden = false;
+        this.elActionHintText.textContent = this.messageText;
+        this.elActionHint.className = `action-hint ${this.messageKind ? `is-${this.messageKind}` : ""}`;
+      }
+      if (this.sectorClearDelay <= 0) {
+        this._finalizeSectorClear();
+      }
+      this._syncHUD();
+      return;
+    }
+
+    this.elapsedTime += dt;
+    this.sectorElapsedTime += dt;
+
+    if (this.actionBufferTimer > 0) this.actionBufferTimer -= dt;
 
     this._updatePlayer(dt);
     this._updateQuakeCycle(dt);
@@ -2416,7 +2487,15 @@ class EarthquakeGame {
         this.sound.playPickup();
         this._spawnDust(nearestLocatedWaiter.x, nearestLocatedWaiter.y, 10, "#10b981", 72);
         this._addFloatText(nearestLocatedWaiter.x, nearestLocatedWaiter.y - 18, "ESCORTING", "#10b981");
-        this._showMessage("Escorting survivor — head to Exit Zone or Triage Bay", "success", 2.4);
+        if (this.sectorLocated < SECTOR_CONFIGS[this.sectorIndex].survivorsTotal) {
+          this._showMessage(
+            this.activeLayout.isTraining
+              ? "Escorting survivor — head to the Safe Exit Zone"
+              : "Escorting survivor — head to Exit Zone or Triage Bay",
+            "success",
+            2.4
+          );
+        }
       }
     }
 
@@ -2504,7 +2583,9 @@ class EarthquakeGame {
   _breakRubble(rubbleItem) {
     this.rubble = this.rubble.filter((r) => r.id !== rubbleItem.id);
     this.sectorRubbleCleared += 1;
-    this.score += rubbleItem.hasSurvivor ? 120 : 60;
+    const rubblePts = rubbleItem.hasSurvivor ? 120 : 60;
+    this.sectorRubblePts += rubblePts;
+    this.score += rubblePts;
     this.sound.playRubbleBreak();
     this._triggerShake(0.22, 5.5);
     this.hitstopTimer = 0.04;
@@ -2550,9 +2631,13 @@ class EarthquakeGame {
 
   _locateSurvivor(surv, silent = false) {
     if (surv.located) return;
+    const cfg = SECTOR_CONFIGS[this.sectorIndex];
+    const total = cfg.survivorsTotal;
     surv.located = true;
+    surv.pickupCooldown = 0.55;
     this.sectorLocated += 1;
     this.totalLocated += 1;
+    this.sectorLocatePts += 100;
     this.score += 100;
     this.player.squash = 1.1;
     this._spawnDust(surv.x, surv.y, 12, "#f59e0b", 95);
@@ -2560,13 +2645,26 @@ class EarthquakeGame {
     this._addFloatText(surv.x, surv.y - 20, "LOCATED +100", "#fde68a");
     if (!silent) {
       this.sound.playLocate();
-      this._showMessage(
-        surv.trapped
-          ? `Survivor located under rubble in ${surv.roomName} — hold E or Space to clear!`
-          : `Survivor located in ${surv.roomName} — press E again or step close to escort!`,
-        "success",
-        2.8
-      );
+      const leftToLocate = total - this.sectorLocated;
+      if (leftToLocate === 0) {
+        this._showMessage(
+          `All ${total} survivors located! Escort remaining survivors to the ${this.activeLayout.isTraining ? "Safe Exit Zone" : "Exit or Triage Bay"}.`,
+          "success",
+          3.8
+        );
+      } else if (surv.trapped) {
+        this._showMessage(
+          `Survivor ${this.sectorLocated}/${total} located under rubble in ${surv.roomName} — hold E or Space to clear!`,
+          "success",
+          3.0
+        );
+      } else {
+        this._showMessage(
+          `Survivor ${this.sectorLocated}/${total} located in ${surv.roomName} (${leftToLocate} left) — press E or step close to escort!`,
+          "success",
+          3.0
+        );
+      }
     }
   }
 
@@ -2913,11 +3011,12 @@ class EarthquakeGame {
       s.pulsePhase += dt * 3.2;
 
       if (s.state === "waiting") {
-        // Hidden survivors drain slightly slower until uncovered for fair exploration
+        // Hidden survivors drain slightly slower until uncovered; Level 1 training prevents timeout losses
         const trapMult = s.trapped ? 1.12 : 0.78;
         const hiddenMult = s.located ? 1.0 : 0.72;
+        const minStab = this.activeLayout.isTraining ? 15 : 0;
         s.stability = Math.max(
-          0,
+          minStab,
           s.stability - s.drainRate * trapMult * hiddenMult * quakeMult * dt
         );
 
@@ -2928,6 +3027,8 @@ class EarthquakeGame {
           continue;
         }
 
+        if (s.pickupCooldown > 0) s.pickupCooldown = Math.max(0, s.pickupCooldown - dt);
+
         if (!s.located) {
           const d = dist(p.x, p.y, s.x, s.y);
           if (d < closestDist) {
@@ -2936,6 +3037,7 @@ class EarthquakeGame {
           }
         } else if (
           !s.trapped &&
+          !(s.pickupCooldown > 0) &&
           p.carrying.length < MAX_CARRY &&
           dist(p.x, p.y, s.x, s.y) < p.radius + s.radius + 14
         ) {
@@ -2945,22 +3047,56 @@ class EarthquakeGame {
           this.sound.playPickup();
           this._spawnDust(s.x, s.y, 10, "#10b981", 72);
           this._addFloatText(s.x, s.y - 18, "ESCORTING", "#10b981");
-          this._showMessage("Escorting survivor — head to Exit Zone or Triage Bay", "success", 2.2);
+          if (this.sectorLocated < SECTOR_CONFIGS[this.sectorIndex].survivorsTotal) {
+            this._showMessage(
+              this.activeLayout.isTraining
+                ? "Escorting survivor — head to the Safe Exit Zone"
+                : "Escorting survivor — head to Exit Zone or Triage Bay",
+              "success",
+              2.2
+            );
+          }
         }
       } else if (s.state === "carried") {
         const zone = this._getMatchingRescueZone(p.x, p.y);
         if (zone) {
+          const cfg = SECTOR_CONFIGS[this.sectorIndex];
+          const total = cfg.survivorsTotal;
           s.state = "rescued";
           p.carrying = p.carrying.filter((id) => id !== s.id);
           this.sectorSaved += 1;
           this.totalSaved += 1;
           const bonus = Math.round(250 + s.stability * 2);
+          this.sectorRescuePts += bonus;
           this.score += bonus;
           p.hp = Math.min(p.maxHp, p.hp + 8);
           this.sound.playExtract();
           this._spawnDust(zone.cx, zone.cy, 16, "#10b981", 115);
           this._addFloatText(zone.cx, zone.cy - 22, `SAVED +${bonus}`, "#10b981");
-          this._showMessage(`Survivor evacuated via ${zone.label}! (+${bonus})`, "success", 2.2);
+
+          const savedLeft = total - this.sectorSaved;
+          const unlocatedLeft = total - this.sectorLocated;
+          if (savedLeft === 0 && unlocatedLeft === 0) {
+            this._showMessage(
+              this.sectorIndex === 0
+                ? "Level 1 Complete — All 3 survivors located & evacuated!"
+                : `${cfg.name} Complete — All ${total} survivors evacuated!`,
+              "success",
+              3.5
+            );
+          } else if (unlocatedLeft > 0) {
+            this._showMessage(
+              `Rescue progress: ${this.sectorSaved}/${total} saved — ${unlocatedLeft} survivor${unlocatedLeft > 1 ? "s" : ""} still unlocated!`,
+              "success",
+              3.0
+            );
+          } else {
+            this._showMessage(
+              `Rescue progress: ${this.sectorSaved}/${total} saved — ${savedLeft} left to escort!`,
+              "success",
+              2.6
+            );
+          }
         }
       }
     }
@@ -3060,7 +3196,78 @@ class EarthquakeGame {
     this.shakeMagnitude = Math.max(this.shakeMagnitude, magnitude);
   }
 
+  _computeSectorBonuses() {
+    const cfg = SECTOR_CONFIGS[this.sectorIndex];
+    const parSeconds = this.activeLayout.isTraining ? 180 : 220;
+    const maxTimeBonus = this.activeLayout.isTraining ? 300 : 350;
+    const timeBonus = Math.max(
+      0,
+      Math.round(((parSeconds - this.sectorElapsedTime) / parSeconds) * maxTimeBonus)
+    );
+    const healthBonus = Math.round(Math.max(0, this.player.hp) * 2);
+    const totalEarned =
+      this.sectorLocatePts + this.sectorRescuePts + this.sectorRubblePts + timeBonus + healthBonus;
+    return { cfg, timeBonus, healthBonus, totalEarned };
+  }
+
+  _finalizeSectorClear() {
+    this.sectorClearPending = false;
+    this.sectorClearDelay = 0;
+    const { cfg, timeBonus, healthBonus, totalEarned } = this._computeSectorBonuses();
+    this.score += timeBonus + healthBonus;
+    this._saveBestScore();
+    this.sound.playSectorClear();
+
+    if (this.sectorIndex + 1 < TOTAL_SECTORS) {
+      const isLevel1 = this.sectorIndex === 0;
+      if (this.elSectorKicker) {
+        this.elSectorKicker.textContent = isLevel1 ? "Level 1 Complete" : `${cfg.name} Complete`;
+      }
+      this.elSectorTitle.textContent = isLevel1 ? "Level 1 Victory" : `${cfg.name} Cleared`;
+      if (this.elSectorDesc) {
+        this.elSectorDesc.textContent = isLevel1
+          ? "All three survivors were located and escorted safely to the Exit Zone."
+          : `All evacuations on ${cfg.name} are finished. Proceed to the next floor.`;
+      }
+      this.elSectorLocated.textContent = `${this.sectorLocated} / ${cfg.survivorsTotal}`;
+      this.elSectorSaved.textContent = `${this.sectorSaved} / ${cfg.survivorsTotal}`;
+      if (this.elSectorTime) {
+        this.elSectorTime.textContent = formatTime(this.sectorElapsedTime);
+      }
+      this.elSectorScore.textContent = this.score.toLocaleString();
+
+      if (this.elBdLocate) this.elBdLocate.textContent = `+${this.sectorLocatePts.toLocaleString()}`;
+      if (this.elBdRescue) this.elBdRescue.textContent = `+${this.sectorRescuePts.toLocaleString()}`;
+      if (this.elBdRubble) this.elBdRubble.textContent = `+${this.sectorRubblePts.toLocaleString()}`;
+      if (this.elBdTime) this.elBdTime.textContent = `+${timeBonus.toLocaleString()}`;
+      if (this.elBdHealth) this.elBdHealth.textContent = `+${healthBonus.toLocaleString()}`;
+      if (this.elBdTotal) this.elBdTotal.textContent = `+${totalEarned.toLocaleString()}`;
+
+      if (this.elBtnNextSector) {
+        this.elBtnNextSector.textContent =
+          this.sectorIndex === 0 ? "Continue to Level 2" : `Continue to Level ${this.sectorIndex + 2}`;
+      }
+      if (this.elBtnReplaySector) {
+        this.elBtnReplaySector.textContent = isLevel1 ? "Replay Level 1" : "Replay Floor";
+      }
+      this.setState(GameState.SECTOR_CLEAR);
+    } else {
+      this.score += 500;
+      this._saveBestScore();
+      this.elEndKicker.textContent = "Mission Complete";
+      this.elEndKicker.className = "modal-kicker kicker-emerald";
+      this.elEndTitle.textContent = "Building Evacuated";
+      this.elEndDesc.textContent = "All three floors have been searched and evacuated.";
+      this.elEndLocated.textContent = String(this.totalLocated);
+      this.elEndSaved.textContent = String(this.totalSaved);
+      this.elEndLosses.textContent = String(this.totalLosses);
+      this.elEndScore.textContent = `${this.score.toLocaleString()} / ${this.bestScore.toLocaleString()}`;
+      this.setState(GameState.VICTORY);
+    }
+  }
+
   _checkOutcome() {
+    if (this.sectorClearPending) return;
     if (this.player.hp <= 0 || this.totalLosses >= MAX_LOSSES) {
       this._saveBestScore();
       this.sound.playGameOver();
@@ -3080,31 +3287,17 @@ class EarthquakeGame {
       return;
     }
 
+    const cfg = SECTOR_CONFIGS[this.sectorIndex];
     const remaining = this.survivors.some(
       (s) => s.state === "waiting" || s.state === "carried"
     );
-    if (!remaining) {
-      if (this.sectorIndex + 1 < TOTAL_SECTORS) {
-        this.sound.playSectorClear();
-        this.elSectorTitle.textContent = `${SECTOR_CONFIGS[this.sectorIndex].name} Cleared`;
-        this.elSectorLocated.textContent = String(this.sectorLocated);
-        this.elSectorSaved.textContent = String(this.sectorSaved);
-        this.elSectorScore.textContent = this.score.toLocaleString();
-        this.setState(GameState.SECTOR_CLEAR);
-      } else {
-        this.score += 500;
-        this._saveBestScore();
-        this.sound.playSectorClear();
-        this.elEndKicker.textContent = "Mission Complete";
-        this.elEndKicker.className = "modal-kicker kicker-emerald";
-        this.elEndTitle.textContent = "Building Evacuated";
-        this.elEndDesc.textContent = "All three floors have been searched and evacuated.";
-        this.elEndLocated.textContent = String(this.totalLocated);
-        this.elEndSaved.textContent = String(this.totalSaved);
-        this.elEndLosses.textContent = String(this.totalLosses);
-        this.elEndScore.textContent = `${this.score.toLocaleString()} / ${this.bestScore.toLocaleString()}`;
-        this.setState(GameState.VICTORY);
-      }
+    const allLocatedForLevel1 = !this.activeLayout.isTraining || this.sectorLocated >= cfg.survivorsTotal;
+
+    if (!remaining && allLocatedForLevel1) {
+      this.sectorClearPending = true;
+      this.sectorClearDelay = 0.78;
+      this.elQuakeBanner.hidden = true;
+      this.sound.playExtract();
     }
   }
 
@@ -3115,6 +3308,37 @@ class EarthquakeGame {
     this.elHudSaved.textContent = `${this.sectorSaved} / ${cfg.survivorsTotal}`;
     this.elHudCarrying.textContent = `${this.player.carrying.length} / ${MAX_CARRY}`;
     this.elHudLosses.textContent = `${this.totalLosses} / ${MAX_LOSSES}`;
+
+    // Visual segmented rescue progress indicator (dim = hidden, amber = located, emerald = saved, crimson = lost)
+    if (this.elHudRescueTrack) {
+      const total = cfg.survivorsTotal;
+      if (this.elHudRescueTrack.children.length !== total) {
+        this.elHudRescueTrack.innerHTML = "";
+        for (let i = 0; i < total; i++) {
+          const seg = document.createElement("span");
+          seg.className = "rescue-seg";
+          this.elHudRescueTrack.appendChild(seg);
+        }
+      }
+      const segs = this.elHudRescueTrack.children;
+      let savedCount = 0;
+      let lostCount = 0;
+      let locatedOnlyCount = 0;
+      for (const s of this.survivors) {
+        if (s.state === "rescued") savedCount += 1;
+        else if (s.state === "lost") lostCount += 1;
+        else if (s.located) locatedOnlyCount += 1;
+      }
+      for (let i = 0; i < total; i++) {
+        let cls = "rescue-seg";
+        if (i < savedCount) cls += " is-saved";
+        else if (i < savedCount + locatedOnlyCount) cls += " is-located";
+        else if (i >= total - lostCount) cls += " is-lost";
+        segs[i].className = cls;
+      }
+      this.elHudRescueTrack.setAttribute("aria-valuenow", String(savedCount));
+      this.elHudRescueTrack.setAttribute("aria-valuemax", String(total));
+    }
 
     // Acoustic survivor detection signal bars & non-hue-only text label
     if (this.elHudSignalBars && this.elHudSignalText) {
