@@ -456,6 +456,19 @@ button:focus-visible {
   background: rgba(34, 14, 16, 0.92);
 }
 
+.icon-btn.is-active {
+  border-color: var(--accent-amber);
+  color: var(--accent-amber);
+  background: rgba(42, 31, 12, 0.92);
+}
+
+.hud.is-paused,
+.hud.is-paused *,
+.hud.is-paused *::before,
+.hud.is-paused *::after {
+  animation-play-state: paused !important;
+}
+
 @media (max-width: 1120px) {
   .hud-level-sub,
   .hud-hide-sm {
@@ -1230,6 +1243,24 @@ button:focus-visible {
   gap: 10px;
   flex-wrap: wrap;
   margin-top: 4px;
+}
+
+.modal-actions-wrap .primary-btn,
+.modal-actions-wrap .secondary-btn {
+  padding: 11px 18px;
+}
+
+#pause-modal .modal-card {
+  max-width: 486px;
+}
+
+.pause-hint {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
 }
 
 @media (max-width: 720px) {

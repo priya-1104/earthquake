@@ -1181,6 +1181,7 @@ class EarthquakeGame {
     this.scoreBeforeSector = 0;
     this.savedBeforeSector = 0;
     this.locatedBeforeSector = 0;
+    this.lossesBeforeSector = 0;
     this.elapsedBeforeSector = 0;
     this.sectorClearPending = false;
     this.sectorClearDelay = 0;
@@ -1195,6 +1196,8 @@ class EarthquakeGame {
     // Feedback & timing
     this.shakeTime = 0;
     this.shakeMagnitude = 0;
+    this._shakeX = 0;
+    this._shakeY = 0;
     this.hitstopTimer = 0;
     this.flashAlpha = 0;
     this.damageVignette = 0;
@@ -1336,6 +1339,13 @@ class EarthquakeGame {
     this.elPauseModal = document.getElementById("pause-modal");
     this.elSectorModal = document.getElementById("sector-modal");
     this.elEndModal = document.getElementById("end-modal");
+    this.elBtnPause = document.getElementById("btn-pause");
+    this.elIconPause = document.getElementById("icon-pause");
+    this.elIconResume = document.getElementById("icon-resume");
+    this.elPauseLevel = document.getElementById("pause-level");
+    this.elPauseScore = document.getElementById("pause-score");
+    this.elPauseHp = document.getElementById("pause-hp");
+    this.elPauseTimer = document.getElementById("pause-timer");
 
     this.elHudSector = document.getElementById("hud-sector");
     this.elHudLevelName = document.getElementById("hud-level-name");
@@ -1395,6 +1405,8 @@ class EarthquakeGame {
     this.elEndSaved = document.getElementById("end-saved");
     this.elEndLosses = document.getElementById("end-losses");
     this.elEndScore = document.getElementById("end-score");
+    this.elBtnRestartEnd = document.getElementById("btn-restart-end");
+    this.elBtnSectorTitle = document.getElementById("btn-sector-title");
 
     document.getElementById("btn-start").addEventListener("click", () => {
       this.sound.unlock();
@@ -1412,11 +1424,18 @@ class EarthquakeGame {
 
     document.getElementById("btn-mute").addEventListener("click", () => this._toggleMute());
     document.getElementById("btn-title-mute").addEventListener("click", () => this._toggleMute());
+    const btnRestart = document.getElementById("btn-restart");
+    if (btnRestart) {
+      btnRestart.addEventListener("click", () => {
+        this.sound.unlock();
+        this.restartCurrentLevel();
+      });
+    }
     document.getElementById("btn-pause").addEventListener("click", () => this.togglePause());
     document.getElementById("btn-resume").addEventListener("click", () => this.togglePause());
     document.getElementById("btn-restart-pause").addEventListener("click", () => {
       this.sound.unlock();
-      this.startNewGame();
+      this.restartCurrentLevel();
     });
     document.getElementById("btn-exit-title").addEventListener("click", () => this.returnToTitle());
     document.getElementById("btn-next-sector").addEventListener("click", () => {
@@ -1426,7 +1445,16 @@ class EarthquakeGame {
     if (this.elBtnReplaySector) {
       this.elBtnReplaySector.addEventListener("click", () => {
         this.sound.unlock();
-        this.replayCurrentSector();
+        this.restartCurrentLevel();
+      });
+    }
+    if (this.elBtnSectorTitle) {
+      this.elBtnSectorTitle.addEventListener("click", () => this.returnToTitle());
+    }
+    if (this.elBtnRestartEnd) {
+      this.elBtnRestartEnd.addEventListener("click", () => {
+        this.sound.unlock();
+        this.restartCurrentLevel();
       });
     }
     document.getElementById("btn-play-again").addEventListener("click", () => {
@@ -1480,6 +1508,12 @@ class EarthquakeGame {
         if (this.state === GameState.PLAYING || this.state === GameState.PAUSED) {
           this.togglePause();
         }
+        return;
+      }
+
+      if (code === "KeyR" && (this.state === GameState.PAUSED || this.state === GameState.GAME_OVER)) {
+        this.sound.unlock();
+        this.restartCurrentLevel();
         return;
       }
 
@@ -1546,6 +1580,44 @@ class EarthquakeGame {
     this.canvas.height = Math.round(this.viewH * this.dpr);
   }
 
+  _syncPauseUI() {
+    const paused = this.state === GameState.PAUSED;
+    if (this.elHud) {
+      this.elHud.classList.toggle("is-paused", paused);
+    }
+    if (this.elBtnPause) {
+      this.elBtnPause.classList.toggle("is-active", paused);
+      this.elBtnPause.setAttribute("aria-pressed", String(paused));
+      this.elBtnPause.setAttribute("aria-label", paused ? "Resume game" : "Pause game");
+      this.elBtnPause.setAttribute("title", paused ? "Resume (Esc / P)" : "Pause (Esc / P)");
+    }
+    if (this.elIconPause && this.elIconResume) {
+      this.elIconPause.hidden = paused;
+      this.elIconResume.hidden = !paused;
+    }
+    if (paused) {
+      if (this.elPauseLevel) {
+        this.elPauseLevel.textContent = `${this.sectorIndex + 1} / ${TOTAL_SECTORS}`;
+      }
+      if (this.elPauseScore) {
+        this.elPauseScore.textContent = this.score.toLocaleString();
+      }
+      if (this.elPauseHp) {
+        const hpVal = Math.max(0, Math.round(this.player.hp));
+        this.elPauseHp.textContent = String(hpVal);
+        this.elPauseHp.className = `stat-cell-value ${
+          hpVal <= 25 ? "hud-crimson" : hpVal <= 55 ? "hud-amber" : "hud-emerald"
+        }`;
+      }
+      if (this.elPauseTimer) {
+        this.elPauseTimer.textContent =
+          this.sectorTimeLimit > 0
+            ? formatTime(this.sectorTimeRemaining)
+            : formatTime(this.elapsedTime);
+      }
+    }
+  }
+
   setState(next) {
     this.state = next;
     this.elTitleScreen.hidden = next !== GameState.TITLE;
@@ -1554,7 +1626,11 @@ class EarthquakeGame {
     this.elSectorModal.hidden = next !== GameState.SECTOR_CLEAR;
     this.elEndModal.hidden = next !== GameState.VICTORY && next !== GameState.GAME_OVER;
     this.heldKeys.clear();
+    this.justPressed.clear();
+    this.actionBufferTimer = 0;
+    this._syncPauseUI();
     if (next === GameState.PLAYING) {
+      this.lastFrameTime = performance.now();
       this.sound.startAmbience();
     } else {
       this.sound.stopAmbience();
@@ -1579,12 +1655,24 @@ class EarthquakeGame {
     this._updateTitleBest();
   }
 
-  replayCurrentSector() {
+  restartCurrentLevel() {
     this.score = this.scoreBeforeSector;
     this.totalSaved = this.savedBeforeSector;
     this.totalLocated = this.locatedBeforeSector;
+    this.totalLosses = this.lossesBeforeSector;
     this.elapsedTime = this.elapsedBeforeSector;
+    this.sectorClearPending = false;
+    this.sectorClearDelay = 0;
+    this.heldKeys.clear();
+    this.justPressed.clear();
+    this.actionBufferTimer = 0;
+    this.chipSoundTimer = 0;
+    this.sound.playStart();
     this.startSector(this.sectorIndex);
+  }
+
+  replayCurrentSector() {
+    this.restartCurrentLevel();
   }
 
   togglePause() {
@@ -1592,7 +1680,6 @@ class EarthquakeGame {
       this.setState(GameState.PAUSED);
     } else if (this.state === GameState.PAUSED) {
       this.setState(GameState.PLAYING);
-      this.lastFrameTime = performance.now();
     }
   }
 
@@ -1601,11 +1688,14 @@ class EarthquakeGame {
     const cfg = SECTOR_CONFIGS[this.sectorIndex];
     const intenseMul = this.difficulty === "intense" ? 0.78 : 1;
 
-    // Snapshot cumulative counters so Replay Level never double-counts
+    // Snapshot cumulative counters so Restart Level / Replay never double-counts
     this.scoreBeforeSector = this.score;
     this.savedBeforeSector = this.totalSaved;
     this.locatedBeforeSector = this.totalLocated;
+    this.lossesBeforeSector = this.totalLosses;
     this.elapsedBeforeSector = this.elapsedTime;
+    this.lastHudScore = this.score;
+    this.scoreBumpTimer = 0;
 
     this.sectorSaved = 0;
     this.sectorLocated = 0;
@@ -1628,9 +1718,12 @@ class EarthquakeGame {
     this.sectorClearDelay = 0;
     this.messageTimer = 0;
     this.messageText = "";
+    this.messageKind = "";
     this.detectStrength = 0;
     this.detectTarget = null;
+    this.detectDist = Infinity;
     this.detectPingTimer = 0;
+    this.chipSoundTimer = 0;
     this.player = this._createPlayer();
 
     // Activate interactive step-by-step tutorial exclusively on Level 1 Training Room
@@ -1643,6 +1736,9 @@ class EarthquakeGame {
     this.tutorialDistanceMoved = 0;
     this._syncTutorialUI();
     this.shakeTime = 0;
+    this.shakeMagnitude = 0;
+    this._shakeX = 0;
+    this._shakeY = 0;
     this.hitstopTimer = 0;
     this.flashAlpha = 0;
     this.damageVignette = 0;
@@ -1650,6 +1746,9 @@ class EarthquakeGame {
     this.lowHpWarned = false;
     this.critHpWarned = false;
     this.lastDamageCause = "";
+    if (this.elHudScore) this.elHudScore.classList.remove("is-bump");
+    if (this.elHudHpBox) this.elHudHpBox.classList.remove("is-hit", "is-warn", "is-crit");
+    if (this.elHudTimerBox) this.elHudTimerBox.classList.remove("is-warn", "is-crit");
 
     this.survivors = [];
     this.rubble = [];
@@ -2943,15 +3042,15 @@ class EarthquakeGame {
     this.lastFrameTime = now;
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
 
-    this.globalTime += dt;
-
     if (this.state === GameState.PLAYING) {
+      this.globalTime += dt;
       if (this.hitstopTimer > 0) {
         this.hitstopTimer -= dt;
       } else {
         this._update(dt);
       }
     } else if (this.state === GameState.TITLE) {
+      this.globalTime += dt;
       this._updateAmbientDust(dt);
     }
 
@@ -4619,6 +4718,7 @@ class EarthquakeGame {
       this.elEndSaved.textContent = String(this.totalSaved);
       this.elEndLosses.textContent = String(this.totalLosses);
       this.elEndScore.textContent = `${this.score.toLocaleString()} / ${this.bestScore.toLocaleString()}`;
+      if (this.elBtnRestartEnd) this.elBtnRestartEnd.hidden = true;
       this.setState(GameState.VICTORY);
     }
   }
@@ -4649,6 +4749,7 @@ class EarthquakeGame {
       this.elEndSaved.textContent = String(this.totalSaved);
       this.elEndLosses.textContent = String(this.totalLosses);
       this.elEndScore.textContent = `${this.score.toLocaleString()} / ${this.bestScore.toLocaleString()}`;
+      if (this.elBtnRestartEnd) this.elBtnRestartEnd.hidden = false;
       this.setState(GameState.GAME_OVER);
       return;
     }
@@ -4963,14 +5064,19 @@ class EarthquakeGame {
     const offsetX = (this.viewW - drawW) / 2;
     const offsetY = (this.viewH - drawH) / 2;
 
-    let sx = 0;
-    let sy = 0;
-    if (this.shakeTime > 0) {
-      const reduce = this.prefersReducedMotion ? 0.3 : 1;
-      const m = this.shakeMagnitude * Math.min(1, this.shakeTime * 5) * reduce;
-      sx = (Math.random() * 2 - 1) * m;
-      sy = (Math.random() * 2 - 1) * m;
+    if (this.state === GameState.PLAYING) {
+      if (this.shakeTime > 0) {
+        const reduce = this.prefersReducedMotion ? 0.3 : 1;
+        const m = this.shakeMagnitude * Math.min(1, this.shakeTime * 5) * reduce;
+        this._shakeX = (Math.random() * 2 - 1) * m;
+        this._shakeY = (Math.random() * 2 - 1) * m;
+      } else {
+        this._shakeX = 0;
+        this._shakeY = 0;
+      }
     }
+    const sx = this._shakeX;
+    const sy = this._shakeY;
 
     ctx.save();
     ctx.translate(offsetX + sx * scale, offsetY + sy * scale);
@@ -6151,7 +6257,7 @@ class EarthquakeGame {
         const wave = Math.sin(this.globalTime * 7.2 + l.phase) * Math.sin(this.globalTime * 2.3 + l.phase);
         intensity = wave > 0.52 ? 0.025 : 0.075;
       }
-      if (this.quakeActiveTimer > 0 && l.flicker) {
+      if (this.state === GameState.PLAYING && this.quakeActiveTimer > 0 && l.flicker) {
         intensity = Math.random() > 0.5 ? 0.095 : 0.02;
       }
       const grad = ctx.createRadialGradient(l.x, l.y, 8, l.x, l.y, l.r);

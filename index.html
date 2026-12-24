@@ -186,15 +186,31 @@
                 </svg>
               </button>
               <button
+                id="btn-restart"
+                type="button"
+                class="icon-btn"
+                aria-label="Restart current level"
+                title="Restart Level"
+              >
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+                  <polyline points="3 3 3 8 8 8"></polyline>
+                </svg>
+              </button>
+              <button
                 id="btn-pause"
                 type="button"
                 class="icon-btn"
                 aria-label="Pause game"
-                title="Pause (Esc)"
+                aria-pressed="false"
+                title="Pause (Esc / P)"
               >
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg id="icon-pause" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="6" y="4" width="4" height="16" rx="1"></rect>
                   <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+                </svg>
+                <svg id="icon-resume" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                  <polygon points="6 4 20 12 6 20 6 4"></polygon>
                 </svg>
               </button>
             </div>
@@ -322,13 +338,33 @@
       <!-- PAUSE MODAL -->
       <div id="pause-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="pause-title">
         <div class="modal-card">
+          <div class="modal-kicker">Simulation Frozen</div>
           <h2 id="pause-title" class="modal-title">Mission Paused</h2>
-          <p class="modal-desc">Sector timer and active aftershock cycles are held.</p>
-          <div class="modal-actions">
-            <button id="btn-resume" type="button" class="primary-btn">Resume</button>
-            <button id="btn-restart-pause" type="button" class="secondary-btn">Restart</button>
-            <button id="btn-exit-title" type="button" class="secondary-btn">Title Screen</button>
+          <p class="modal-desc">Movement, timers, animations, and active earthquake hazards are held.</p>
+          <div class="stats-grid stats-grid-4">
+            <div class="stat-cell">
+              <span class="stat-cell-label">Level</span>
+              <span id="pause-level" class="stat-cell-value">1 / 3</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-cell-label">Score</span>
+              <span id="pause-score" class="stat-cell-value hud-amber">0</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-cell-label">Suit HP</span>
+              <span id="pause-hp" class="stat-cell-value hud-emerald">100</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-cell-label">Timer</span>
+              <span id="pause-timer" class="stat-cell-value">00:00</span>
+            </div>
           </div>
+          <div class="modal-actions modal-actions-wrap">
+            <button id="btn-resume" type="button" class="primary-btn">Resume</button>
+            <button id="btn-restart-pause" type="button" class="secondary-btn">Restart Level</button>
+            <button id="btn-exit-title" type="button" class="secondary-btn">Main Menu</button>
+          </div>
+          <div class="pause-hint">Esc / P Resume · R Restart Level · M Mute</div>
         </div>
       </div>
 
@@ -382,9 +418,10 @@
               <span id="bd-total" class="breakdown-val">+0</span>
             </div>
           </div>
-          <div class="modal-actions">
+          <div class="modal-actions modal-actions-wrap">
             <button id="btn-next-sector" type="button" class="primary-btn">Continue to Level 2</button>
             <button id="btn-replay-sector" type="button" class="secondary-btn">Replay Level</button>
+            <button id="btn-sector-title" type="button" class="secondary-btn">Main Menu</button>
           </div>
         </div>
       </div>
@@ -413,9 +450,10 @@
               <span id="end-score" class="stat-cell-value">0</span>
             </div>
           </div>
-          <div class="modal-actions">
-            <button id="btn-play-again" type="button" class="primary-btn">Play Again</button>
-            <button id="btn-end-title" type="button" class="secondary-btn">Title Screen</button>
+          <div class="modal-actions modal-actions-wrap">
+            <button id="btn-restart-end" type="button" class="primary-btn">Restart Level</button>
+            <button id="btn-play-again" type="button" class="secondary-btn">Play Again</button>
+            <button id="btn-end-title" type="button" class="secondary-btn">Main Menu</button>
           </div>
         </div>
       </div>
