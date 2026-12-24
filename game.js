@@ -1,22 +1,18 @@
 /**
  * G0979: Earthquake Response
- * Core HTML5 Canvas engine, simulation loop, procedural audio, and UI bindings.
+ * Single-screen 2D damaged building interior simulation, procedural audio, and UI bindings.
  */
 
 const STORAGE_BEST_KEY = "g0979_earthquake_best_score";
 const STORAGE_MUTE_KEY = "g0979_earthquake_muted";
 
-const WORLD_WIDTH = 1640;
-const WORLD_HEIGHT = 1040;
+// Logical single-screen canvas dimensions (entire building interior fits on one screen)
+const WORLD_WIDTH = 1280;
+const WORLD_HEIGHT = 720;
+
 const MAX_LOSSES = 3;
 const MAX_CARRY = 2;
 const TOTAL_SECTORS = 3;
-
-const SAFE_ZONE = {
-  x: WORLD_WIDTH / 2,
-  y: WORLD_HEIGHT - 190,
-  radius: 92,
-};
 
 const GameState = {
   TITLE: "TITLE",
@@ -29,83 +25,251 @@ const GameState = {
 
 const SECTOR_CONFIGS = [
   {
-    name: "Sector 1",
+    name: "Floor 1",
     survivorsTotal: 5,
     trappedCount: 2,
-    quakeInterval: 19,
-    debrisPerQuake: 2,
+    quakeInterval: 18,
     ventCount: 2,
     drainRate: 1.55,
   },
   {
-    name: "Sector 2",
+    name: "Floor 2",
     survivorsTotal: 7,
-    trappedCount: 4,
-    quakeInterval: 15.5,
-    debrisPerQuake: 3,
+    trappedCount: 3,
+    quakeInterval: 15,
     ventCount: 3,
     drainRate: 1.85,
   },
   {
-    name: "Sector 3",
+    name: "Floor 3",
     survivorsTotal: 9,
     trappedCount: 5,
-    quakeInterval: 13,
-    debrisPerQuake: 4,
+    quakeInterval: 12.5,
     ventCount: 4,
     drainRate: 2.15,
   },
 ];
 
-// Deterministic urban block geometry with wide navigable rescue corridors
-const BUILDINGS = [
-  { x: 100, y: 90, w: 300, h: 190, label: "A-1", damage: 0.35 },
-  { x: 520, y: 75, w: 260, h: 175, label: "B-2", damage: 0.6 },
-  { x: 900, y: 75, w: 260, h: 175, label: "C-1", damage: 0.4 },
-  { x: 1270, y: 90, w: 270, h: 210, label: "D-4", damage: 0.7 },
-
-  { x: 95, y: 400, w: 230, h: 220, label: "A-3", damage: 0.5 },
-  { x: 470, y: 390, w: 250, h: 165, label: "M-1", damage: 0.45 },
-  { x: 920, y: 390, w: 250, h: 165, label: "M-2", damage: 0.55 },
-  { x: 1315, y: 410, w: 230, h: 220, label: "D-2", damage: 0.3 },
-
-  { x: 110, y: 750, w: 280, h: 185, label: "S-1", damage: 0.25 },
-  { x: 1250, y: 750, w: 280, h: 185, label: "S-4", damage: 0.4 },
+// Two clearly marked rescue zones inside the building interior
+const RESCUE_ZONES = [
+  {
+    id: "exit",
+    label: "EXIT ZONE",
+    sublabel: "PRIMARY EVAC",
+    x: 552,
+    y: 554,
+    w: 176,
+    h: 98,
+    cx: 640,
+    cy: 603,
+  },
+  {
+    id: "triage",
+    label: "TRIAGE BAY",
+    sublabel: "MEDICAL STAGING",
+    x: 1030,
+    y: 556,
+    w: 154,
+    h: 96,
+    cx: 1107,
+    cy: 604,
+  },
 ];
 
-// Precomputed spawn points strictly inside wide streets & courtyards
+// Room floor definitions (rendered into offscreen architectural canvas)
+const ROOMS = [
+  {
+    name: "EXECUTIVE OFFICE",
+    x: 70,
+    y: 92,
+    w: 348,
+    h: 208,
+    style: "wood",
+    labelX: 84,
+    labelY: 104,
+  },
+  {
+    name: "CONFERENCE ROOM",
+    x: 430,
+    y: 92,
+    w: 420,
+    h: 208,
+    style: "carpet",
+    labelX: 444,
+    labelY: 104,
+  },
+  {
+    name: "RECORDS & BREAK",
+    x: 862,
+    y: 92,
+    w: 348,
+    h: 208,
+    style: "ceramic",
+    labelX: 876,
+    labelY: 104,
+  },
+  {
+    name: "CENTRAL CORRIDOR",
+    x: 70,
+    y: 312,
+    w: 1140,
+    h: 132,
+    style: "terrazzo",
+    labelX: 84,
+    labelY: 322,
+  },
+  {
+    name: "UTILITY ROOM",
+    x: 70,
+    y: 456,
+    w: 316,
+    h: 210,
+    style: "industrial",
+    labelX: 84,
+    labelY: 468,
+  },
+  {
+    name: "MAIN LOBBY",
+    x: 398,
+    y: 456,
+    w: 484,
+    h: 210,
+    style: "marble",
+    labelX: 414,
+    labelY: 468,
+  },
+  {
+    name: "TRIAGE BAY",
+    x: 894,
+    y: 456,
+    w: 316,
+    h: 210,
+    style: "clinical",
+    labelX: 910,
+    labelY: 468,
+  },
+];
+
+// Single source of truth for exterior & interior structural walls (visuals + physics)
+const WALL_RECTS = [
+  // Exterior North Wall (with cracked window segments drawn visually on top)
+  { x: 56, y: 78, w: 1168, h: 14 },
+  // Exterior South Wall (split for main lobby EXIT double doors 586..694)
+  { x: 56, y: 666, w: 530, h: 14 },
+  { x: 694, y: 666, w: 530, h: 14 },
+  // Exterior West & East Walls
+  { x: 56, y: 78, w: 14, h: 602 },
+  { x: 1210, y: 78, w: 14, h: 602 },
+
+  // North Corridor Wall (doorways: 205..295, 590..690, 990..1080)
+  { x: 70, y: 300, w: 135, h: 12 },
+  { x: 295, y: 300, w: 295, h: 12 },
+  { x: 690, y: 300, w: 300, h: 12 },
+  { x: 1080, y: 300, w: 130, h: 12 },
+
+  // South Corridor Wall (doorways: 185..275, 575..705, 990..1080)
+  { x: 70, y: 444, w: 115, h: 12 },
+  { x: 275, y: 444, w: 300, h: 12 },
+  { x: 705, y: 444, w: 285, h: 12 },
+  { x: 1080, y: 444, w: 130, h: 12 },
+
+  // North Vertical Divider 1 (Office | Conference, door 165..245)
+  { x: 418, y: 92, w: 12, h: 73 },
+  { x: 418, y: 245, w: 12, h: 55 },
+
+  // North Vertical Divider 2 (Conference | Records, door 165..245)
+  { x: 850, y: 92, w: 12, h: 73 },
+  { x: 850, y: 245, w: 12, h: 55 },
+
+  // South Vertical Divider 1 (Utility | Lobby, solid load-bearing wall)
+  { x: 386, y: 456, w: 12, h: 210 },
+
+  // South Vertical Divider 2 (Lobby | Triage, door 525..612)
+  { x: 882, y: 456, w: 12, h: 69 },
+  { x: 882, y: 612, w: 12, h: 54 },
+];
+
+// Large solid interior furniture (visuals + collision synced pixel-for-pixel)
+const FURNITURE = [
+  // Executive Office
+  { x: 104, y: 134, w: 118, h: 48, type: "desk", angle: -0.05 },
+  { x: 292, y: 100, w: 96, h: 30, type: "bookshelf" },
+
+  // Conference Room
+  { x: 530, y: 158, w: 220, h: 64, type: "conference_table" },
+
+  // Records & Break Room
+  { x: 912, y: 100, w: 132, h: 32, type: "filing_cabinets" },
+  { x: 1152, y: 108, w: 46, h: 78, type: "vending" },
+  { x: 1094, y: 246, w: 102, h: 42, type: "counter" },
+
+  // Utility & Mechanical Room
+  { x: 82, y: 492, w: 30, h: 114, type: "breaker" },
+  { x: 146, y: 590, w: 92, h: 60, type: "boiler" },
+  { x: 296, y: 582, w: 72, h: 30, type: "metal_shelf" },
+
+  // Main Lobby
+  { x: 432, y: 484, w: 112, h: 34, type: "reception" },
+
+  // Medical / Triage Bay
+  { x: 926, y: 478, w: 84, h: 34, type: "stretcher" },
+  { x: 1164, y: 474, w: 34, h: 80, type: "med_cabinet" },
+];
+
+// Emergency signs mounted along interior walls
+const EMERGENCY_SIGNS = [
+  { x: 640, y: 664, text: "EXIT", color: "#10b981", dir: "down" },
+  { x: 640, y: 454, text: "EXIT", color: "#10b981", dir: "down" },
+  { x: 1035, y: 454, text: "TRIAGE", color: "#10b981", dir: "down" },
+  { x: 230, y: 454, text: "CAUTION", color: "#f59e0b", dir: "none" },
+  { x: 396, y: 545, text: "GAS", color: "#ef4444", dir: "left" },
+  { x: 882, y: 500, text: "MED", color: "#10b981", dir: "right" },
+  { x: 640, y: 310, text: "EXIT", color: "#10b981", dir: "down" },
+  { x: 1035, y: 310, text: "EVAC", color: "#f59e0b", dir: "down" },
+];
+
+// Overhead emergency fixture positions for subtle live flickering glow pools
+const LIGHT_FIXTURES = [
+  { x: 250, y: 196, r: 155, color: "245,158,11", phase: 0.4, flicker: true },
+  { x: 640, y: 192, r: 180, color: "226,232,240", phase: 1.9, flicker: false },
+  { x: 1035, y: 196, r: 155, color: "245,158,11", phase: 3.1, flicker: true },
+  { x: 310, y: 378, r: 165, color: "245,158,11", phase: 2.3, flicker: true },
+  { x: 640, y: 378, r: 185, color: "226,232,240", phase: 0.9, flicker: false },
+  { x: 980, y: 378, r: 165, color: "245,158,11", phase: 4.5, flicker: true },
+  { x: 228, y: 552, r: 140, color: "239,68,68", phase: 1.1, flicker: true },
+  { x: 640, y: 590, r: 175, color: "16,185,129", phase: 0.2, flicker: false },
+  { x: 1090, y: 592, r: 150, color: "16,185,129", phase: 2.8, flicker: false },
+];
+
+// Guaranteed navigable survivor spawn points inside every room
 const SURVIVOR_SPAWN_POINTS = [
-  { x: 448, y: 205 },
-  { x: 840, y: 180 },
-  { x: 1212, y: 210 },
-  { x: 250, y: 340 },
-  { x: 600, y: 325 },
-  { x: 1050, y: 325 },
-  { x: 1410, y: 350 },
-  { x: 395, y: 505 },
-  { x: 820, y: 475 },
-  { x: 1245, y: 515 },
-  { x: 250, y: 685 },
-  { x: 545, y: 645 },
-  { x: 1110, y: 645 },
-  { x: 1415, y: 690 },
-  { x: 465, y: 865 },
-  { x: 1175, y: 865 },
+  { x: 205, y: 236 },
+  { x: 132, y: 244 },
+  { x: 356, y: 214 },
+  { x: 640, y: 126 },
+  { x: 478, y: 198 },
+  { x: 798, y: 198 },
+  { x: 996, y: 198 },
+  { x: 154, y: 378 },
+  { x: 422, y: 378 },
+  { x: 842, y: 378 },
+  { x: 1122, y: 378 },
+  { x: 266, y: 518 },
+  { x: 804, y: 518 },
+  { x: 1096, y: 500 },
 ];
 
 const VENT_POINTS = [
-  { x: 600, y: 295, cycle: 7.5, offset: 1.5 },
-  { x: 1050, y: 295, cycle: 8.2, offset: 4.1 },
-  { x: 410, y: 625, cycle: 6.8, offset: 2.2 },
-  { x: 1230, y: 625, cycle: 7.1, offset: 5.0 },
+  { x: 186, y: 520, cycle: 7.4, offset: 1.2 },
+  { x: 332, y: 378, cycle: 8.1, offset: 3.4 },
+  { x: 1086, y: 182, cycle: 7.2, offset: 2.6 },
+  { x: 944, y: 378, cycle: 6.9, offset: 4.8 },
 ];
 
 const MEDKIT_POINTS = [
-  { x: 840, y: 615 },
-  { x: 455, y: 345 },
-  { x: 1200, y: 345 },
-  { x: 650, y: 840 },
-  { x: 1030, y: 840 },
+  { x: 964, y: 604 },
+  { x: 640, y: 378 },
+  { x: 476, y: 594 },
 ];
 
 function clamp(v, min, max) {
@@ -132,7 +296,7 @@ function seededRandom(seed) {
 }
 
 /**
- * Procedural Web Audio FX synthesizer (no external audio files required).
+ * Procedural Web Audio FX synthesizer.
  */
 class SoundEngine {
   constructor() {
@@ -176,7 +340,7 @@ class SoundEngine {
     try {
       localStorage.setItem(STORAGE_MUTE_KEY, this.muted ? "1" : "0");
     } catch {
-      // Ignore storage failures
+      // ignore storage errors
     }
     return this.muted;
   }
@@ -230,7 +394,7 @@ class SoundEngine {
   }
 
   playChip() {
-    this.playNoiseBurst(0.08, 900, 0.09);
+    this.playNoiseBurst(0.08, 920, 0.09);
     this.playTone(135 + Math.random() * 45, 0.07, "square", 0.03, 75);
   }
 
@@ -289,6 +453,12 @@ class EarthquakeGame {
     this.ctx = this.canvas.getContext("2d");
     this.sound = new SoundEngine();
 
+    // Offscreen pre-rendered building floor plan layer for high visual fidelity at 60fps
+    this.staticCanvas = document.createElement("canvas");
+    this.staticCanvas.width = WORLD_WIDTH;
+    this.staticCanvas.height = WORLD_HEIGHT;
+    this.staticCtx = this.staticCanvas.getContext("2d");
+
     this.state = GameState.TITLE;
     this.difficulty = "standard";
     this.sectorIndex = 0;
@@ -306,9 +476,7 @@ class EarthquakeGame {
     this.viewW = window.innerWidth;
     this.viewH = window.innerHeight;
 
-    // Camera & feel
-    this.camX = WORLD_WIDTH / 2;
-    this.camY = WORLD_HEIGHT / 2;
+    // Feedback & timing
     this.shakeTime = 0;
     this.shakeMagnitude = 0;
     this.hitstopTimer = 0;
@@ -325,14 +493,13 @@ class EarthquakeGame {
     this.craters = [];
     this.particles = [];
     this.floatTexts = [];
-    this.cracks = [];
 
-    // Quake cycle
+    // Hazard cycle
     this.quakeCooldown = 14;
     this.quakeWarningTimer = 0;
     this.quakeActiveTimer = 0;
     this.quakeSpawnTimer = 0;
-    this.medkitSpawnTimer = 14;
+    this.medkitSpawnTimer = 18;
     this.chipSoundTimer = 0;
 
     // Input state
@@ -340,19 +507,19 @@ class EarthquakeGame {
     this.justPressed = new Set();
     this.actionBufferTimer = 0;
 
-    // Ambient title demo sparks/dust
-    this.ambientDust = Array.from({ length: 28 }, (_, i) => ({
-      x: (i * 197) % WORLD_WIDTH,
-      y: (i * 131) % WORLD_HEIGHT,
-      r: 1 + (i % 3) * 0.9,
-      vx: 8 + (i % 5) * 4,
-      vy: 3 + (i % 4) * 2.5,
-      a: 0.1 + (i % 4) * 0.05,
+    // Atmospheric drifting dust motes inside the building
+    this.ambientDust = Array.from({ length: 34 }, (_, i) => ({
+      x: 78 + ((i * 173) % 1120),
+      y: 98 + ((i * 119) % 560),
+      r: 0.9 + (i % 3) * 0.7,
+      vx: 4 + (i % 5) * 2.2,
+      vy: 1.5 + (i % 4) * 1.4,
+      a: 0.08 + (i % 4) * 0.04,
     }));
 
     this._bindDOM();
     this._bindEvents();
-    this._generateDistrictCracks(101);
+    this._bakeStaticBuilding(101);
     this._updateMuteIcons();
     this._updateTitleBest();
     this._handleResize();
@@ -363,11 +530,11 @@ class EarthquakeGame {
 
   _createPlayer() {
     return {
-      x: SAFE_ZONE.x,
-      y: SAFE_ZONE.y,
+      x: 640,
+      y: 602,
       vx: 0,
       vy: 0,
-      radius: 17,
+      radius: 15,
       angle: -Math.PI / 2,
       hp: 100,
       maxHp: 100,
@@ -397,7 +564,7 @@ class EarthquakeGame {
       try {
         localStorage.setItem(STORAGE_BEST_KEY, String(this.bestScore));
       } catch {
-        // Ignore storage errors
+        // ignore storage errors
       }
       this._updateTitleBest();
     }
@@ -611,8 +778,6 @@ class EarthquakeGame {
     this.sectorSaved = 0;
     this.sectorRubbleCleared = 0;
     this.player = this._createPlayer();
-    this.camX = this.player.x;
-    this.camY = this.player.y - 60;
     this.shakeTime = 0;
     this.hitstopTimer = 0;
     this.flashAlpha = 0;
@@ -625,10 +790,9 @@ class EarthquakeGame {
     this.particles = [];
     this.floatTexts = [];
 
-    this._generateDistrictCracks(300 + this.sectorIndex * 71);
+    this._bakeStaticBuilding(210 + this.sectorIndex * 43);
 
-    // Pick shuffled spawn points
-    const rng = seededRandom(Math.floor(Math.random() * 999999) + this.sectorIndex * 17);
+    const rng = seededRandom(Math.floor(Math.random() * 999999) + this.sectorIndex * 19);
     const pool = [...SURVIVOR_SPAWN_POINTS];
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
@@ -647,7 +811,7 @@ class EarthquakeGame {
           id: rubbleId,
           x: pt.x,
           y: pt.y,
-          radius: 30,
+          radius: 26,
           hp: 100,
           maxHp: 100,
           seed: Math.floor(rng() * 1000),
@@ -660,49 +824,44 @@ class EarthquakeGame {
         id: survivorId,
         x: pt.x,
         y: pt.y,
-        homeX: pt.x,
-        homeY: pt.y,
-        radius: 13,
+        radius: 12,
         trapped,
         rubbleId,
-        state: "waiting", // waiting | carried | rescued | lost
+        state: "waiting",
         stability: 100,
         drainRate: cfg.drainRate * (this.difficulty === "intense" ? 1.25 : 1),
-        wavePhase: rng() * Math.PI * 2,
         pulsePhase: rng() * Math.PI * 2,
       });
     }
 
-    // Add 3 extra loose rubble obstacles for authentic disaster terrain
-    for (let i = 0; i < 3; i++) {
+    // Add 2 extra fallen ceiling debris obstacles
+    for (let i = 0; i < 2; i++) {
       const pt = pool[cfg.survivorsTotal + i];
       if (!pt) continue;
       this.rubble.push({
         id: 900 + i,
         x: pt.x,
         y: pt.y,
-        radius: 26,
-        hp: 70,
-        maxHp: 70,
+        radius: 22,
+        hp: 65,
+        maxHp: 65,
         seed: Math.floor(rng() * 1000),
         hitFlash: 0,
         hasSurvivor: false,
       });
     }
 
-    // Configure gas/steam vents
     this.vents = VENT_POINTS.slice(0, cfg.ventCount).map((vp, idx) => ({
       x: vp.x,
       y: vp.y,
-      radius: 48,
+      radius: 40,
       cycle: vp.cycle * intenseMul,
       timer: vp.offset % (vp.cycle * intenseMul),
-      state: "idle", // idle | warning | active
+      state: "idle",
       id: idx,
     }));
 
-    // Initial medkit at mid corridor
-    this.medkits.push({ x: MEDKIT_POINTS[0].x, y: MEDKIT_POINTS[0].y, radius: 15, pulse: 0 });
+    this.medkits.push({ x: MEDKIT_POINTS[0].x, y: MEDKIT_POINTS[0].y, radius: 13, pulse: 0 });
     this.medkitSpawnTimer = 18;
 
     this.quakeCooldown = cfg.quakeInterval * intenseMul * 0.72;
@@ -716,26 +875,673 @@ class EarthquakeGame {
     this._syncHUD();
   }
 
-  _generateDistrictCracks(seed) {
+  /* ==============================================================
+     PRE-RENDERED ARCHITECTURAL DAMAGED BUILDING INTERIOR
+     ============================================================== */
+  _bakeStaticBuilding(seed) {
+    const ctx = this.staticCtx;
     const rng = seededRandom(seed);
-    this.cracks = [];
-    for (let i = 0; i < 24; i++) {
-      let cx = 80 + rng() * (WORLD_WIDTH - 160);
-      let cy = 80 + rng() * (WORLD_HEIGHT - 160);
-      const pts = [{ x: cx, y: cy }];
-      const segs = 3 + Math.floor(rng() * 4);
-      let ang = rng() * Math.PI * 2;
-      for (let s = 0; s < segs; s++) {
-        ang += (rng() - 0.5) * 1.1;
-        const len = 26 + rng() * 42;
-        cx += Math.cos(ang) * len;
-        cy += Math.sin(ang) * len;
-        pts.push({ x: cx, y: cy });
-      }
-      this.cracks.push(pts);
+
+    // 1. Exterior surrounding dark concrete courtyard / ground slab
+    ctx.fillStyle = "#0b0f14";
+    ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+    // Subtle exterior blueprint/pavement grid outside building footprint
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.04)";
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= WORLD_WIDTH; x += 32) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, WORLD_HEIGHT);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= WORLD_HEIGHT; y += 32) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(WORLD_WIDTH, y);
+      ctx.stroke();
+    }
+
+    // Soft ground drop shadow beneath entire building cutaway
+    ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+    ctx.fillRect(62, 86, 1172, 608);
+
+    // 2. Exterior South Sidewalk Approach right outside Main EXIT Doors
+    ctx.fillStyle = "#18202a";
+    ctx.fillRect(540, 680, 200, 32);
+    ctx.fillStyle = "rgba(16, 185, 129, 0.25)";
+    ctx.fillRect(586, 680, 108, 6);
+    ctx.fillStyle = "rgba(16, 185, 129, 0.72)";
+    ctx.font = "700 10px 'IBM Plex Mono', monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("OUTSIDE ASSEMBLY", 640, 698);
+
+    // 3. Textured Floors per Room
+    for (const room of ROOMS) {
+      this._drawRoomFloor(ctx, room, rng);
+    }
+
+    // 4. Scattered interior earthquake damage: cracks, papers, ceiling tiles, glass shards, caution tape
+    this._drawInteriorDamageDetails(ctx, rng);
+
+    // 5. Painted floor exit route arrows along the Central Corridor
+    this._drawCorridorGuidanceStrips(ctx);
+
+    // 6. Subtle room zone captions (quiet, crisp architectural typography)
+    for (const room of ROOMS) {
+      ctx.fillStyle = "rgba(226, 232, 240, 0.34)";
+      ctx.font = "600 10px 'IBM Plex Mono', monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillText(room.name, room.labelX, room.labelY);
+    }
+
+    // 7. Decorative non-blocking interior props (chairs, plants, stanchions, fallen folders)
+    this._drawDecorativeProps(ctx, rng);
+
+    // 8. Large solid interior furniture (matches collision array)
+    for (const f of FURNITURE) {
+      this._drawFurniturePiece(ctx, f);
+    }
+
+    // 9. Thick reinforced walls with dark architectural cutaway cross-sections & rebar cracks
+    this._drawWalls(ctx, rng);
+
+    // 10. Cracked exterior glass window frames along North facade
+    this._drawNorthWindows(ctx);
+
+    // 11. Illuminated emergency signs along interior walls
+    for (const sign of EMERGENCY_SIGNS) {
+      this._drawEmergencySign(ctx, sign);
     }
   }
 
+  _drawRoomFloor(ctx, room, rng) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(room.x, room.y, room.w, room.h);
+    ctx.clip();
+
+    if (room.style === "wood") {
+      // Muted dark walnut plank flooring (Executive Office)
+      ctx.fillStyle = "#2b211a";
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      const plankH = 16;
+      for (let y = room.y; y < room.y + room.h; y += plankH) {
+        const shade = (Math.floor(y / plankH) % 3) * 4;
+        ctx.fillStyle = `rgb(${44 + shade}, ${34 + shade}, ${26 + shade})`;
+        ctx.fillRect(room.x, y, room.w, plankH - 1);
+        ctx.strokeStyle = "rgba(18, 12, 8, 0.45)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(room.x, y);
+        ctx.lineTo(room.x + room.w, y);
+        ctx.stroke();
+        // Staggered plank joints
+        const offset = (Math.floor(y / plankH) % 2) * 34;
+        for (let x = room.x + offset; x < room.x + room.w; x += 68) {
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x, y + plankH);
+          ctx.stroke();
+        }
+      }
+      // Subtle woven office area rug under desk zone
+      ctx.fillStyle = "rgba(51, 65, 85, 0.35)";
+      ctx.fillRect(room.x + 28, room.y + 78, 176, 98);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+      ctx.strokeRect(room.x + 32, room.y + 82, 168, 90);
+    } else if (room.style === "carpet") {
+      // Cool slate commercial carpet tiles (Conference Room)
+      const tile = 28;
+      for (let y = room.y; y < room.y + room.h; y += tile) {
+        for (let x = room.x; x < room.x + room.w; x += tile) {
+          const alt = ((x / tile + y / tile) & 1) === 0;
+          ctx.fillStyle = alt ? "#1f2937" : "#243040";
+          ctx.fillRect(x, y, tile, tile);
+        }
+      }
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.25)";
+      ctx.lineWidth = 1;
+      for (let x = room.x; x <= room.x + room.w; x += tile) {
+        ctx.beginPath();
+        ctx.moveTo(x, room.y);
+        ctx.lineTo(x, room.y + room.h);
+        ctx.stroke();
+      }
+      for (let y = room.y; y <= room.y + room.h; y += tile) {
+        ctx.beginPath();
+        ctx.moveTo(room.x, y);
+        ctx.lineTo(room.x + room.w, y);
+        ctx.stroke();
+      }
+    } else if (room.style === "ceramic") {
+      // Muted sage-slate ceramic grid tiles (Records & Break Room)
+      const tile = 26;
+      for (let y = room.y; y < room.y + room.h; y += tile) {
+        for (let x = room.x; x < room.x + room.w; x += tile) {
+          const alt = ((Math.floor(x / tile) + Math.floor(y / tile)) & 1) === 0;
+          ctx.fillStyle = alt ? "#222c2c" : "#273333";
+          ctx.fillRect(x, y, tile - 1, tile - 1);
+        }
+      }
+    } else if (room.style === "terrazzo") {
+      // Speckled industrial corridor slab
+      ctx.fillStyle = "#202730";
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      for (let x = room.x; x < room.x + room.w; x += 64) {
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, room.y);
+        ctx.lineTo(x, room.y + room.h);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.07)";
+      ctx.beginPath();
+      ctx.moveTo(room.x, room.y + room.h / 2);
+      ctx.lineTo(room.x + room.w, room.y + room.h / 2);
+      ctx.stroke();
+      // Subtle mineral flecks
+      for (let i = 0; i < 160; i++) {
+        ctx.fillStyle = i % 2 === 0 ? "rgba(226,232,240,0.06)" : "rgba(15,23,42,0.18)";
+        ctx.fillRect(
+          room.x + rng() * room.w,
+          room.y + rng() * room.h,
+          2,
+          2
+        );
+      }
+    } else if (room.style === "industrial") {
+      // Dark poured concrete with subtle floor drain & hazard stripes (Utility Room)
+      ctx.fillStyle = "#191e24";
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      // Hazard stripe apron around electrical panel edge
+      ctx.save();
+      ctx.strokeStyle = "rgba(245, 158, 11, 0.35)";
+      ctx.lineWidth = 4;
+      ctx.setLineDash([10, 8]);
+      ctx.strokeRect(room.x + 12, room.y + 34, 46, 120);
+      ctx.restore();
+      // Metal floor drain grate
+      ctx.fillStyle = "#0f1318";
+      ctx.fillRect(room.x + 190, room.y + 100, 32, 32);
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(room.x + 190, room.y + 100, 32, 32);
+      for (let gx = 196; gx < 220; gx += 6) {
+        ctx.beginPath();
+        ctx.moveTo(room.x + gx, room.y + 102);
+        ctx.lineTo(room.x + gx, room.y + 130);
+        ctx.stroke();
+      }
+    } else if (room.style === "marble") {
+      // Refined dark charcoal lobby stone tiles (Main Lobby)
+      const tile = 36;
+      for (let y = room.y; y < room.y + room.h; y += tile) {
+        for (let x = room.x; x < room.x + room.w; x += tile) {
+          const alt = ((Math.floor(x / tile) + Math.floor(y / tile)) & 1) === 0;
+          ctx.fillStyle = alt ? "#1d242e" : "#222b36";
+          ctx.fillRect(x, y, tile - 1, tile - 1);
+        }
+      }
+    } else if (room.style === "clinical") {
+      // Clean muted slate-teal clinical vinyl flooring (Triage Bay)
+      ctx.fillStyle = "#1d282c";
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
+      ctx.lineWidth = 1;
+      for (let x = room.x; x < room.x + room.w; x += 32) {
+        ctx.beginPath();
+        ctx.moveTo(x, room.y);
+        ctx.lineTo(x, room.y + room.h);
+        ctx.stroke();
+      }
+      for (let y = room.y; y < room.y + room.h; y += 32) {
+        ctx.beginPath();
+        ctx.moveTo(room.x, y);
+        ctx.lineTo(room.x + room.w, y);
+        ctx.stroke();
+      }
+    }
+
+    // Inner ambient occlusion shadow right inside wall edges
+    const edgeGrad = ctx.createLinearGradient(room.x, room.y, room.x, room.y + 16);
+    edgeGrad.addColorStop(0, "rgba(0,0,0,0.34)");
+    edgeGrad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = edgeGrad;
+    ctx.fillRect(room.x, room.y, room.w, 16);
+
+    ctx.restore();
+  }
+
+  _drawInteriorDamageDetails(ctx, rng) {
+    // Structural floor fracture cracks across rooms
+    ctx.strokeStyle = "rgba(7, 10, 14, 0.72)";
+    ctx.lineWidth = 1.9;
+    const crackOrigins = [
+      { x: 180, y: 210 },
+      { x: 350, y: 155 },
+      { x: 510, y: 245 },
+      { x: 760, y: 130 },
+      { x: 960, y: 215 },
+      { x: 240, y: 375 },
+      { x: 540, y: 350 },
+      { x: 920, y: 405 },
+      { x: 210, y: 500 },
+      { x: 750, y: 545 },
+      { x: 1020, y: 525 },
+    ];
+    for (const o of crackOrigins) {
+      let cx = o.x;
+      let cy = o.y;
+      let ang = rng() * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let s = 0; s < 4; s++) {
+        ang += (rng() - 0.5) * 1.15;
+        const len = 14 + rng() * 24;
+        cx += Math.cos(ang) * len;
+        cy += Math.sin(ang) * len;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+
+    // Scattered white office papers (Executive Office, Conference, Records)
+    const paperClusters = [
+      { x: 170, y: 220, n: 6 },
+      { x: 340, y: 162, n: 5 },
+      { x: 960, y: 158, n: 8 },
+      { x: 510, y: 530, n: 5 },
+    ];
+    for (const c of paperClusters) {
+      for (let i = 0; i < c.n; i++) {
+        ctx.save();
+        ctx.translate(c.x + (rng() - 0.5) * 70, c.y + (rng() - 0.5) * 52);
+        ctx.rotate(rng() * Math.PI);
+        ctx.fillStyle = "rgba(226, 232, 240, 0.52)";
+        ctx.fillRect(-4, -5.5, 8, 11);
+        ctx.restore();
+      }
+    }
+
+    // Fallen acoustic ceiling tiles & plaster dust patches
+    const tileDrops = [
+      { x: 120, y: 274 },
+      { x: 760, y: 266 },
+      { x: 1126, y: 344 },
+      { x: 472, y: 416 },
+      { x: 830, y: 518 },
+      { x: 1094, y: 484 },
+    ];
+    for (const td of tileDrops) {
+      ctx.save();
+      ctx.translate(td.x, td.y);
+      ctx.rotate((rng() - 0.5) * 0.6);
+      ctx.fillStyle = "rgba(100, 116, 139, 0.2)";
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#64748b";
+      ctx.fillRect(-10, -8, 20, 16);
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-10, -8, 20, 16);
+      ctx.restore();
+    }
+
+    // Shattered window glass shards inside North Wing
+    ctx.fillStyle = "rgba(186, 230, 253, 0.38)";
+    for (const gx of [170, 560, 720, 1020]) {
+      for (let i = 0; i < 9; i++) {
+        ctx.save();
+        ctx.translate(gx + (rng() - 0.5) * 60, 104 + rng() * 28);
+        ctx.rotate(rng() * Math.PI);
+        ctx.beginPath();
+        ctx.moveTo(0, -3);
+        ctx.lineTo(3, 2);
+        ctx.lineTo(-2, 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // Small diagonal caution tape strip near corridor-utility corner
+    ctx.save();
+    ctx.strokeStyle = "rgba(245, 158, 11, 0.55)";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.moveTo(74, 344);
+    ctx.lineTo(132, 314);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(1148, 314);
+    ctx.lineTo(1206, 344);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  _drawCorridorGuidanceStrips(ctx) {
+    // Photoluminescent emerald egress chevron strips on the corridor floor leading to Main Lobby EXIT
+    ctx.save();
+    ctx.strokeStyle = "rgba(16, 185, 129, 0.28)";
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    const drawChevron = (x, y, dir) => {
+      ctx.save();
+      ctx.translate(x, y);
+      if (dir === "left") ctx.rotate(Math.PI);
+      if (dir === "down") ctx.rotate(Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(-6, -8);
+      ctx.lineTo(4, 0);
+      ctx.lineTo(-6, 8);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    for (let x = 230; x <= 530; x += 60) drawChevron(x, 424, "right");
+    for (let x = 750; x <= 1020; x += 60) drawChevron(x, 424, "left");
+    drawChevron(640, 426, "down");
+    drawChevron(640, 474, "down");
+    ctx.restore();
+  }
+
+  _drawDecorativeProps(ctx, rng) {
+    const drawChair = (x, y, rot, tipped = false) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.fillRect(-7, -7, 16, 16);
+      ctx.fillStyle = tipped ? "#334155" : "#475569";
+      ctx.fillRect(-8, -8, 16, 16);
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(-8, -10, 16, 4);
+      ctx.restore();
+    };
+
+    // Office & Conference chairs (some displaced by the quake!)
+    drawChair(164, 198, 0.65, true);
+    drawChair(560, 138, 0.2);
+    drawChair(638, 134, -0.35);
+    drawChair(718, 140, 0.8, true);
+    drawChair(562, 244, 2.8);
+    drawChair(642, 248, 3.4, true);
+    drawChair(726, 240, 2.5);
+    drawChair(948, 224, 1.2, true);
+    drawChair(1002, 232, -0.7);
+
+    // Overturned potted plant in Executive Office corner
+    ctx.save();
+    ctx.translate(96, 270);
+    ctx.rotate(0.5);
+    ctx.fillStyle = "#7c2d12";
+    ctx.beginPath();
+    ctx.arc(0, 0, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#166534";
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath();
+      ctx.ellipse(12 + rng() * 6, (rng() - 0.5) * 14, 9, 4, rng() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Lobby stanchions (one fallen)
+    ctx.fillStyle = "#64748b";
+    ctx.beginPath();
+    ctx.arc(542, 540, 6, 0, Math.PI * 2);
+    ctx.arc(738, 540, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(245, 158, 11, 0.5)";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(494, 540);
+    ctx.lineTo(542, 540);
+    ctx.stroke();
+
+    // Potted lobby planter
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(838, 622, 28, 28);
+    ctx.fillStyle = "#15803d";
+    ctx.beginPath();
+    ctx.arc(852, 636, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wall-mounted red fire extinguisher icons
+    [
+      { x: 386, y: 472 },
+      { x: 882, y: 636 },
+      { x: 430, y: 312 },
+    ].forEach((fe) => {
+      ctx.fillStyle = "#ef4444";
+      ctx.beginPath();
+      ctx.arc(fe.x + 6, fe.y + 4, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#fee2e2";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+  }
+
+  _drawFurniturePiece(ctx, f) {
+    // Ground drop shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+    ctx.fillRect(f.x + 4, f.y + 5, f.w, f.h);
+
+    if (f.type === "desk") {
+      ctx.fillStyle = "#5c3d28";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "#2d1d12";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      // Monitor & blotter
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(f.x + 34, f.y + 12, 46, 24);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(f.x + 46, f.y + 8, 24, 5);
+    } else if (f.type === "bookshelf") {
+      ctx.fillStyle = "#4b3525";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "#24180f";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      // Book spines
+      const colors = ["#991b1b", "#1e3a8a", "#065f46", "#92400e", "#475569"];
+      for (let bx = f.x + 6; bx < f.x + f.w - 10; bx += 9) {
+        ctx.fillStyle = colors[bx % colors.length];
+        ctx.fillRect(bx, f.y + 5, 7, f.h - 10);
+      }
+    } else if (f.type === "conference_table") {
+      ctx.fillStyle = "#3f2e21";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "#1e160f";
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      // Center power strip & fracture crack
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(f.x + f.w / 2 - 30, f.y + f.h / 2 - 7, 60, 14);
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.7)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(f.x + 44, f.y + 4);
+      ctx.lineTo(f.x + 68, f.y + f.h - 4);
+      ctx.stroke();
+    } else if (f.type === "filing_cabinets") {
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 2;
+      for (let cx = f.x; cx < f.x + f.w; cx += 33) {
+        ctx.strokeRect(cx, f.y, 33, f.h);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillRect(cx + 12, f.y + f.h - 6, 9, 3);
+      }
+    } else if (f.type === "vending") {
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      ctx.fillStyle = "rgba(245, 158, 11, 0.35)";
+      ctx.fillRect(f.x + 6, f.y + 10, 10, f.h - 20);
+    } else if (f.type === "counter") {
+      ctx.fillStyle = "#4b5563";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "#1f2937";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      // Stainless sink basin
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(f.x + 14, f.y + 8, 28, 22);
+    } else if (f.type === "breaker") {
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      for (let by = f.y + 12; by < f.y + f.h - 14; by += 22) {
+        ctx.fillStyle = by % 44 === 0 ? "#ef4444" : "#10b981";
+        ctx.fillRect(f.x + 20, by, 5, 5);
+      }
+    } else if (f.type === "boiler") {
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      ctx.fillStyle = "#334155";
+      ctx.beginPath();
+      ctx.arc(f.x + 26, f.y + f.h / 2, 16, 0, Math.PI * 2);
+      ctx.arc(f.x + 66, f.y + f.h / 2, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#64748b";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else if (f.type === "metal_shelf") {
+      ctx.fillStyle = "#3f4a5a";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      ctx.fillStyle = "#92400e";
+      ctx.fillRect(f.x + 8, f.y + 6, 18, 18);
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(f.x + 36, f.y + 5, 24, 20);
+    } else if (f.type === "reception") {
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(f.x + 22, f.y + 8, 30, 14);
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(f.x + 76, f.y + 10, 12, 12);
+    } else if (f.type === "stretcher") {
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      // Pillow & red cross blanket
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(f.x + 6, f.y + 5, 16, f.h - 10);
+      ctx.fillStyle = "#10b981";
+      ctx.fillRect(f.x + 38, f.y + 2, 40, f.h - 4);
+    } else if (f.type === "med_cabinet") {
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillRect(f.x, f.y, f.w, f.h);
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(f.x, f.y, f.w, f.h);
+      ctx.fillStyle = "#10b981";
+      ctx.fillRect(f.x + 14, f.y + 28, 6, 22);
+      ctx.fillRect(f.x + 6, f.y + 36, 22, 6);
+    }
+  }
+
+  _drawWalls(ctx, rng) {
+    for (const w of WALL_RECTS) {
+      // Dark architectural structural cutaway core
+      ctx.fillStyle = "#0d1218";
+      ctx.fillRect(w.x, w.y, w.w, w.h);
+
+      // Subtle concrete top face highlight
+      ctx.fillStyle = "#2b3544";
+      ctx.fillRect(w.x + 1.5, w.y + 1.5, Math.max(0, w.w - 3), Math.max(0, w.h - 3));
+
+      // Crisp structural wall outline
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(w.x + 0.5, w.y + 0.5, w.w - 1, w.h - 1);
+
+      // Occasional earthquake fissures across structural wall tops
+      if (w.w > 90 || w.h > 90) {
+        const cx = w.x + w.w * (0.3 + rng() * 0.4);
+        const cy = w.y + w.h * (0.3 + rng() * 0.4);
+        ctx.strokeStyle = "#0b0f14";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx - 5, cy - 5);
+        ctx.lineTo(cx + 2, cy);
+        ctx.lineTo(cx + 6, cy + 5);
+        ctx.stroke();
+      }
+    }
+  }
+
+  _drawNorthWindows(ctx) {
+    // Cracked exterior glass windows along top facade
+    [140, 520, 690, 990].forEach((wx) => {
+      ctx.fillStyle = "#38bdf8";
+      ctx.globalAlpha = 0.28;
+      ctx.fillRect(wx, 81, 78, 8);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(wx, 81, 78, 8);
+    });
+  }
+
+  _drawEmergencySign(ctx, sign) {
+    const label =
+      sign.dir === "left"
+        ? `← ${sign.text}`
+        : sign.dir === "right"
+        ? `${sign.text} →`
+        : sign.dir === "down"
+        ? `${sign.text} ↓`
+        : sign.text;
+
+    ctx.font = "700 9px 'IBM Plex Mono', monospace";
+    const tw = ctx.measureText(label).width + 10;
+    const th = 14;
+    const sx = sign.x - tw / 2;
+    const sy = sign.y - th / 2;
+
+    ctx.fillStyle = "#0b0f14";
+    ctx.fillRect(sx, sy, tw, th);
+    ctx.strokeStyle = sign.color;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(sx, sy, tw, th);
+
+    ctx.fillStyle = sign.color;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, sign.x, sign.y + 0.5);
+  }
+
+  /* ==============================================================
+     SIMULATION LOOP
+     ============================================================== */
   _loop(now) {
     const rawDt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
@@ -760,8 +1566,10 @@ class EarthquakeGame {
 
   _updateAmbientDust(dt) {
     for (const d of this.ambientDust) {
-      d.x = (d.x + d.vx * dt) % WORLD_WIDTH;
-      d.y = (d.y + d.vy * dt) % WORLD_HEIGHT;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      if (d.x > 1200) d.x = 78;
+      if (d.y > 658) d.y = 98;
     }
   }
 
@@ -782,18 +1590,6 @@ class EarthquakeGame {
     this._updateParticles(dt);
     this._updateFloatTexts(dt);
 
-    // Smooth camera follow clamped nicely to world edges (centers on ultrawide screens)
-    const minCamX = Math.min(WORLD_WIDTH / 2, this.viewW * 0.34);
-    const maxCamX = Math.max(WORLD_WIDTH / 2, WORLD_WIDTH - this.viewW * 0.34);
-    const minCamY = Math.min(WORLD_HEIGHT / 2, this.viewH * 0.34);
-    const maxCamY = Math.max(WORLD_HEIGHT / 2, WORLD_HEIGHT - this.viewH * 0.34);
-    const targetX = clamp(this.player.x, minCamX, maxCamX);
-    const targetY = clamp(this.player.y, minCamY, maxCamY);
-    const lerp = 1 - Math.exp(-7.5 * dt);
-    this.camX += (targetX - this.camX) * lerp;
-    this.camY += (targetY - this.camY) * lerp;
-
-    // Check sector clear / victory / loss conditions
     this._checkOutcome();
     this._syncHUD();
   }
@@ -827,11 +1623,11 @@ class EarthquakeGame {
       p.stamina = Math.min(p.maxStamina, p.stamina + 20 * dt);
     }
 
-    const carryPenalty = p.carrying.length * 24;
-    const baseSpeed = 248 - carryPenalty;
-    const speed = sprinting ? baseSpeed * 1.44 : baseSpeed;
+    const carryPenalty = p.carrying.length * 20;
+    const baseSpeed = 220 - carryPenalty;
+    const speed = sprinting ? baseSpeed * 1.42 : baseSpeed;
 
-    const accel = moving ? 13 : 11;
+    const accel = moving ? 14 : 12;
     p.vx += (ix * speed - p.vx) * Math.min(1, accel * dt);
     p.vy += (iy * speed - p.vy) * Math.min(1, accel * dt);
 
@@ -847,17 +1643,15 @@ class EarthquakeGame {
       p.stride += dt * (sprinting ? 14 : 9.5);
     }
 
-    // Clamp inside world perimeter
-    const pad = 28;
-    p.x = clamp(p.x, pad, WORLD_WIDTH - pad);
-    p.y = clamp(p.y, pad, WORLD_HEIGHT - pad);
+    // Clamp inside building bounds
+    p.x = clamp(p.x, 76, 1204);
+    p.y = clamp(p.y, 98, 660);
 
-    // Resolve sliding collisions against buildings
-    for (const b of BUILDINGS) {
-      this._pushCircleFromRect(p, b);
-    }
+    // Resolve sliding collisions against walls & solid furniture
+    for (const w of WALL_RECTS) this._pushCircleFromRect(p, w);
+    for (const f of FURNITURE) this._pushCircleFromRect(p, f);
 
-    // Resolve soft collisions against intact rubble piles
+    // Soft collision against rubble piles
     for (const r of this.rubble) {
       const dx = p.x - r.x;
       const dy = p.y - r.y;
@@ -870,11 +1664,11 @@ class EarthquakeGame {
       }
     }
 
-    // Contextual rubble clearing action (Space / E)
+    // Contextual rubble clearing action
     const holdingAction =
       this.heldKeys.has("Space") || this.heldKeys.has("KeyE") || this.actionBufferTimer > 0;
     let nearestRubble = null;
-    let nearestDist = 72;
+    let nearestDist = 66;
     for (const r of this.rubble) {
       const d = dist(p.x, p.y, r.x, r.y);
       if (d < nearestDist) {
@@ -885,14 +1679,13 @@ class EarthquakeGame {
 
     if (nearestRubble && holdingAction) {
       p.clearingTargetId = nearestRubble.id;
-      const clearPower = 92; // clears standard rubble in ~1.1s
-      nearestRubble.hp -= clearPower * dt;
+      nearestRubble.hp -= 96 * dt;
       nearestRubble.hitFlash = 0.45;
       this.chipSoundTimer -= dt;
       if (this.chipSoundTimer <= 0) {
         this.chipSoundTimer = 0.14;
         this.sound.playChip();
-        this._spawnDust(nearestRubble.x, nearestRubble.y, 4, "#a8a29e", 75);
+        this._spawnDust(nearestRubble.x, nearestRubble.y, 4, "#a8a29e", 72);
       }
 
       if (nearestRubble.hp <= 0) {
@@ -904,15 +1697,14 @@ class EarthquakeGame {
       p.clearingTargetId = null;
     }
 
-    // Update contextual bottom prompt (only when meaningful)
     if (nearestRubble) {
       this.elActionHint.hidden = false;
       this.elActionHintText.textContent = nearestRubble.hasSurvivor
         ? "Hold Space to free trapped survivor"
         : "Hold Space to clear rubble";
-    } else if (p.carrying.length > 0 && dist(p.x, p.y, SAFE_ZONE.x, SAFE_ZONE.y) > SAFE_ZONE.radius) {
+    } else if (p.carrying.length > 0 && !this._inAnyRescueZone(p.x, p.y)) {
       this.elActionHint.hidden = false;
-      this.elActionHintText.textContent = "Return to the emerald H-Pad to extract";
+      this.elActionHintText.textContent = "Bring survivor to Exit Zone or Triage Bay";
     } else {
       this.elActionHint.hidden = true;
     }
@@ -921,12 +1713,24 @@ class EarthquakeGame {
     p.carrying.forEach((sid, idx) => {
       const s = this.survivors.find((item) => item.id === sid);
       if (!s) return;
-      const sideAngle = p.angle + Math.PI + (idx === 0 ? -0.52 : 0.52);
-      const tx = p.x + Math.cos(sideAngle) * 28;
-      const ty = p.y + Math.sin(sideAngle) * 28;
+      const sideAngle = p.angle + Math.PI + (idx === 0 ? -0.55 : 0.55);
+      const tx = p.x + Math.cos(sideAngle) * 24;
+      const ty = p.y + Math.sin(sideAngle) * 24;
       s.x += (tx - s.x) * Math.min(1, 14 * dt);
       s.y += (ty - s.y) * Math.min(1, 14 * dt);
     });
+  }
+
+  _inAnyRescueZone(x, y) {
+    return RESCUE_ZONES.some(
+      (z) => x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h
+    );
+  }
+
+  _getMatchingRescueZone(x, y) {
+    return RESCUE_ZONES.find(
+      (z) => x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h
+    );
   }
 
   _pushCircleFromRect(circle, rect) {
@@ -954,14 +1758,14 @@ class EarthquakeGame {
     this.sectorRubbleCleared += 1;
     this.score += rubbleItem.hasSurvivor ? 120 : 60;
     this.sound.playRubbleBreak();
-    this._triggerShake(0.24, 6);
+    this._triggerShake(0.22, 5.5);
     this.hitstopTimer = 0.04;
     this.player.squash = 1.16;
-    this._spawnDust(rubbleItem.x, rubbleItem.y, 18, "#cbd5e1", 150);
-    this._spawnDust(rubbleItem.x, rubbleItem.y, 10, "#f59e0b", 120);
+    this._spawnDust(rubbleItem.x, rubbleItem.y, 18, "#cbd5e1", 140);
+    this._spawnDust(rubbleItem.x, rubbleItem.y, 8, "#f59e0b", 105);
     this._addFloatText(
       rubbleItem.x,
-      rubbleItem.y - 18,
+      rubbleItem.y - 16,
       rubbleItem.hasSurvivor ? "FREED +120" : "CLEARED +60",
       "#f59e0b"
     );
@@ -983,13 +1787,13 @@ class EarthquakeGame {
       this.quakeActiveTimer -= dt;
       this.quakeSpawnTimer -= dt;
       this.shakeTime = Math.max(this.shakeTime, 0.14);
-      this.shakeMagnitude = Math.max(this.shakeMagnitude, 4.2);
+      this.shakeMagnitude = Math.max(this.shakeMagnitude, 3.8);
       this.elQuakeBanner.hidden = false;
-      this.elQuakeBannerText.textContent = "Aftershock in progress — watch falling zones";
+      this.elQuakeBannerText.textContent = "Aftershock in progress — watch falling ceiling zones";
 
       if (this.quakeSpawnTimer <= 0) {
         this._spawnDebrisStrike();
-        this.quakeSpawnTimer = 0.95;
+        this.quakeSpawnTimer = 0.92;
       }
 
       if (this.quakeActiveTimer <= 0) {
@@ -1002,7 +1806,7 @@ class EarthquakeGame {
     if (this.quakeWarningTimer > 0) {
       this.quakeWarningTimer -= dt;
       this.shakeTime = Math.max(this.shakeTime, 0.1);
-      this.shakeMagnitude = Math.max(this.shakeMagnitude, 1.8);
+      this.shakeMagnitude = Math.max(this.shakeMagnitude, 1.5);
       this.elQuakeBanner.hidden = false;
       this.elQuakeBannerText.textContent = `Aftershock warning · ${this.quakeWarningTimer.toFixed(1)}s`;
       if (this.quakeWarningTimer <= 0) {
@@ -1021,22 +1825,22 @@ class EarthquakeGame {
   }
 
   _spawnDebrisStrike() {
-    // Drop near player (fair dodge distance) or along random corridor, never directly inside safe zone center
-    const offsetAng = Math.random() * Math.PI * 2;
-    const offsetDist = 45 + Math.random() * 190;
-    let tx = clamp(this.player.x + Math.cos(offsetAng) * offsetDist, 120, WORLD_WIDTH - 120);
-    let ty = clamp(this.player.y + Math.sin(offsetAng) * offsetDist, 120, WORLD_HEIGHT - 120);
+    // Drop near player (fair dodge distance), avoiding rescue zone centers
+    const ang = Math.random() * Math.PI * 2;
+    const rad = 40 + Math.random() * 145;
+    let tx = clamp(this.player.x + Math.cos(ang) * rad, 110, 1170);
+    let ty = clamp(this.player.y + Math.sin(ang) * rad, 128, 632);
 
-    if (dist(tx, ty, SAFE_ZONE.x, SAFE_ZONE.y) < SAFE_ZONE.radius + 35) {
-      ty -= 150;
+    if (this._inAnyRescueZone(tx, ty)) {
+      ty = Math.max(150, ty - 140);
     }
 
     this.debrisStrikes.push({
       x: tx,
       y: ty,
-      radius: 56 + (this.difficulty === "intense" ? 8 : 0),
-      timer: 1.75,
-      duration: 1.75,
+      radius: 48 + (this.difficulty === "intense" ? 8 : 0),
+      timer: 1.7,
+      duration: 1.7,
     });
   }
 
@@ -1053,17 +1857,17 @@ class EarthquakeGame {
 
   _detonateDebrisStrike(strike) {
     this.sound.playImpact();
-    this._triggerShake(0.32, 9.5);
-    this.hitstopTimer = 0.045;
-    this.flashAlpha = 0.18;
-    this.craters.push({ x: strike.x, y: strike.y, radius: strike.radius * 0.52, alpha: 0.72 });
-    if (this.craters.length > 18) this.craters.shift();
-    this._spawnDust(strike.x, strike.y, 20, "#94a3b8", 185);
-    this._spawnDust(strike.x, strike.y, 8, "#ef4444", 120);
+    this._triggerShake(0.3, 8.5);
+    this.hitstopTimer = 0.04;
+    this.flashAlpha = 0.16;
+    this.craters.push({ x: strike.x, y: strike.y, radius: strike.radius * 0.48, alpha: 0.65 });
+    if (this.craters.length > 14) this.craters.shift();
+    this._spawnDust(strike.x, strike.y, 18, "#94a3b8", 160);
+    this._spawnDust(strike.x, strike.y, 7, "#ef4444", 105);
 
     const d = dist(this.player.x, this.player.y, strike.x, strike.y);
-    if (d < strike.radius + this.player.radius * 0.5) {
-      this._damagePlayer(22, strike.x, strike.y);
+    if (d < strike.radius + this.player.radius * 0.45) {
+      this._damagePlayer(20, strike.x, strike.y);
     }
   }
 
@@ -1075,10 +1879,10 @@ class EarthquakeGame {
 
       if (v.timer >= activeStart) {
         v.state = "active";
-        if (Math.random() < 0.45) {
-          this._spawnDust(v.x, v.y, 1, "#f59e0b", 95);
+        if (Math.random() < 0.42) {
+          this._spawnDust(v.x, v.y, 1, "#f59e0b", 82);
         }
-        if (dist(this.player.x, this.player.y, v.x, v.y) < v.radius + this.player.radius * 0.4) {
+        if (dist(this.player.x, this.player.y, v.x, v.y) < v.radius + this.player.radius * 0.35) {
           this._damagePlayer(14, v.x, v.y);
         }
       } else if (v.timer >= warnStart) {
@@ -1097,16 +1901,16 @@ class EarthquakeGame {
     p.invulnTimer = 0.75;
     p.hitFlash = 1;
     p.squash = 0.84;
-    this.flashAlpha = 0.24;
+    this.flashAlpha = 0.22;
     this.sound.playDamage();
-    this._triggerShake(0.28, 8);
+    this._triggerShake(0.25, 7);
 
     const dx = p.x - sourceX;
     const dy = p.y - sourceY;
     const len = Math.max(1, Math.hypot(dx, dy));
-    p.vx += (dx / len) * 280;
-    p.vy += (dy / len) * 280;
-    this._addFloatText(p.x, p.y - 24, `-${amount} HP`, "#ef4444");
+    p.vx += (dx / len) * 240;
+    p.vy += (dy / len) * 240;
+    this._addFloatText(p.x, p.y - 22, `-${amount} HP`, "#ef4444");
   }
 
   _updateSurvivors(dt) {
@@ -1114,11 +1918,9 @@ class EarthquakeGame {
     const quakeMult = this.quakeActiveTimer > 0 ? 1.85 : 1;
 
     for (const s of this.survivors) {
-      s.wavePhase += dt * 4.5;
       s.pulsePhase += dt * 3.2;
 
       if (s.state === "waiting") {
-        // Stability drains faster while trapped or during aftershocks
         const trapMult = s.trapped ? 1.15 : 0.8;
         s.stability = Math.max(0, s.stability - s.drainRate * trapMult * quakeMult * dt);
 
@@ -1129,7 +1931,6 @@ class EarthquakeGame {
           continue;
         }
 
-        // Smooth automatic pickup when responder reaches an exposed survivor
         if (
           !s.trapped &&
           p.carrying.length < MAX_CARRY &&
@@ -1139,12 +1940,12 @@ class EarthquakeGame {
           p.carrying.push(s.id);
           p.squash = 1.12;
           this.sound.playPickup();
-          this._spawnDust(s.x, s.y, 10, "#10b981", 80);
-          this._addFloatText(s.x, s.y - 20, "ESCORTING", "#10b981");
+          this._spawnDust(s.x, s.y, 10, "#10b981", 72);
+          this._addFloatText(s.x, s.y - 18, "ESCORTING", "#10b981");
         }
       } else if (s.state === "carried") {
-        // Deliver safely to emerald Helipad
-        if (dist(p.x, p.y, SAFE_ZONE.x, SAFE_ZONE.y) < SAFE_ZONE.radius - 10) {
+        const zone = this._getMatchingRescueZone(p.x, p.y);
+        if (zone) {
           s.state = "rescued";
           p.carrying = p.carrying.filter((id) => id !== s.id);
           this.sectorSaved += 1;
@@ -1153,8 +1954,8 @@ class EarthquakeGame {
           this.score += bonus;
           p.hp = Math.min(p.maxHp, p.hp + 8);
           this.sound.playExtract();
-          this._spawnDust(SAFE_ZONE.x, SAFE_ZONE.y, 16, "#10b981", 130);
-          this._addFloatText(SAFE_ZONE.x, SAFE_ZONE.y - 28, `SAVED +${bonus}`, "#10b981");
+          this._spawnDust(zone.cx, zone.cy, 16, "#10b981", 115);
+          this._addFloatText(zone.cx, zone.cy - 22, `SAVED +${bonus}`, "#10b981");
         }
       }
     }
@@ -1165,7 +1966,7 @@ class EarthquakeGame {
     if (this.medkitSpawnTimer <= 0 && this.medkits.length < 2) {
       this.medkitSpawnTimer = 22;
       const pt = MEDKIT_POINTS[Math.floor(Math.random() * MEDKIT_POINTS.length)];
-      this.medkits.push({ x: pt.x, y: pt.y, radius: 15, pulse: 0 });
+      this.medkits.push({ x: pt.x, y: pt.y, radius: 13, pulse: 0 });
     }
 
     for (let i = this.medkits.length - 1; i >= 0; i--) {
@@ -1175,7 +1976,7 @@ class EarthquakeGame {
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + 30);
         this.player.stamina = this.player.maxStamina;
         this.sound.playMedkit();
-        this._spawnDust(m.x, m.y, 12, "#10b981", 90);
+        this._spawnDust(m.x, m.y, 12, "#10b981", 80);
         this._addFloatText(m.x, m.y - 16, "+30 HP", "#10b981");
         this.medkits.splice(i, 1);
       }
@@ -1191,14 +1992,14 @@ class EarthquakeGame {
         y,
         vx: Math.cos(a) * sp,
         vy: Math.sin(a) * sp,
-        size: 2.5 + Math.random() * 4.5,
-        life: 0.35 + Math.random() * 0.45,
-        maxLife: 0.8,
+        size: 2.2 + Math.random() * 3.8,
+        life: 0.35 + Math.random() * 0.42,
+        maxLife: 0.77,
         color,
       });
     }
-    if (this.particles.length > 220) {
-      this.particles.splice(0, this.particles.length - 220);
+    if (this.particles.length > 200) {
+      this.particles.splice(0, this.particles.length - 200);
     }
   }
 
@@ -1221,7 +2022,7 @@ class EarthquakeGame {
   _updateFloatTexts(dt) {
     for (let i = this.floatTexts.length - 1; i >= 0; i--) {
       const ft = this.floatTexts[i];
-      ft.y -= 36 * dt;
+      ft.y -= 32 * dt;
       ft.life -= dt;
       if (ft.life <= 0) this.floatTexts.splice(i, 1);
     }
@@ -1243,7 +2044,7 @@ class EarthquakeGame {
       this.elEndDesc.textContent =
         this.player.hp <= 0
           ? "Responder suit failed under sustained impact. Regroup and redeploy."
-          : "Three survivors were lost before extraction could be completed.";
+          : "Three survivors were lost before evacuation could be completed.";
       this.elEndSaved.textContent = String(this.totalSaved);
       this.elEndLosses.textContent = String(this.totalLosses);
       this.elEndScore.textContent = this.score.toLocaleString();
@@ -1269,9 +2070,8 @@ class EarthquakeGame {
         this.sound.playSectorClear();
         this.elEndKicker.textContent = "Mission Complete";
         this.elEndKicker.className = "modal-kicker kicker-emerald";
-        this.elEndTitle.textContent = "All Sectors Secured";
-        this.elEndDesc.textContent =
-          "Emergency extraction complete across every damaged district.";
+        this.elEndTitle.textContent = "Building Evacuated";
+        this.elEndDesc.textContent = "All three floors have been cleared and stabilized.";
         this.elEndSaved.textContent = String(this.totalSaved);
         this.elEndLosses.textContent = String(this.totalLosses);
         this.elEndScore.textContent = this.score.toLocaleString();
@@ -1298,18 +2098,24 @@ class EarthquakeGame {
     this.elHudTimer.textContent = formatTime(this.elapsedTime);
   }
 
-  /* ===========================
-     RENDERING
-     =========================== */
+  /* ==============================================================
+     SINGLE-SCREEN RENDERING (ENTIRE BUILDING ALWAYS VISIBLE)
+     ============================================================== */
   _render() {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
-    // Base dark slate background
+    // Fill outer matte frame
     ctx.fillStyle = "#0b0f14";
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
-    // Compute shake offset
+    // Scale entire 1280×720 building floor plan cleanly inside viewport
+    const scale = Math.min(this.viewW / WORLD_WIDTH, this.viewH / WORLD_HEIGHT);
+    const drawW = WORLD_WIDTH * scale;
+    const drawH = WORLD_HEIGHT * scale;
+    const offsetX = (this.viewW - drawW) / 2;
+    const offsetY = (this.viewH - drawH) / 2;
+
     let sx = 0;
     let sy = 0;
     if (this.shakeTime > 0) {
@@ -1319,327 +2125,141 @@ class EarthquakeGame {
     }
 
     ctx.save();
-    ctx.translate(
-      Math.round(this.viewW / 2 - this.camX + sx),
-      Math.round(this.viewH / 2 - this.camY + sy)
-    );
+    ctx.translate(offsetX + sx * scale, offsetY + sy * scale);
+    ctx.scale(scale, scale);
 
-    this._drawDistrictGround(ctx);
+    // Draw pre-baked architectural building interior
+    ctx.drawImage(this.staticCanvas, 0, 0);
+
+    // Animated dynamic layers
     this._drawCraters(ctx);
-    this._drawSafeZone(ctx);
+    this._drawRescueZones(ctx);
     this._drawVents(ctx);
     this._drawDebrisTelegraphs(ctx);
-    this._drawBuildings(ctx);
     this._drawRubble(ctx);
     this._drawMedkits(ctx);
     this._drawSurvivors(ctx);
     this._drawPlayer(ctx);
+    this._drawEmergencyLighting(ctx);
     this._drawParticles(ctx);
     this._drawFloatTexts(ctx);
     this._drawAmbientDust(ctx);
 
     ctx.restore();
 
-    // Off-screen guidance chevrons during active play
-    if (this.state === GameState.PLAYING) {
-      this._drawEdgeIndicators(ctx);
-    }
-
-    // Brief subtle screen impact flash
     if (this.flashAlpha > 0) {
       ctx.fillStyle = `rgba(245, 224, 195, ${this.flashAlpha.toFixed(3)})`;
       ctx.fillRect(0, 0, this.viewW, this.viewH);
     }
   }
 
-  _drawDistrictGround(ctx) {
-    // District perimeter slab
-    ctx.fillStyle = "#131921";
-    ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-
-    // Subtle concrete grid paving
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.05)";
-    ctx.lineWidth = 1;
-    for (let x = 0; x <= WORLD_WIDTH; x += 80) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, WORLD_HEIGHT);
-      ctx.stroke();
-    }
-    for (let y = 0; y <= WORLD_HEIGHT; y += 80) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(WORLD_WIDTH, y);
-      ctx.stroke();
-    }
-
-    // Main asphalt road avenues
-    ctx.fillStyle = "#1a222c";
-    // Horizontal avenues
-    ctx.fillRect(0, 290, WORLD_WIDTH, 90);
-    ctx.fillRect(0, 620, WORLD_WIDTH, 96);
-    // Vertical avenues
-    ctx.fillRect(398, 0, 74, WORLD_HEIGHT);
-    ctx.fillRect(780, 0, 120, WORLD_HEIGHT);
-    ctx.fillRect(1170, 0, 74, WORLD_HEIGHT);
-
-    // Dashed amber-slate center road markings
-    ctx.save();
-    ctx.strokeStyle = "rgba(245, 158, 11, 0.28)";
-    ctx.lineWidth = 3;
-    ctx.setLineDash([22, 18]);
-
-    [335, 668].forEach((ry) => {
-      ctx.beginPath();
-      ctx.moveTo(20, ry);
-      ctx.lineTo(WORLD_WIDTH - 20, ry);
-      ctx.stroke();
-    });
-
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
-    [435, 840, 1207].forEach((rx) => {
-      ctx.beginPath();
-      ctx.moveTo(rx, 20);
-      ctx.lineTo(rx, WORLD_HEIGHT - 20);
-      ctx.stroke();
-    });
-    ctx.restore();
-
-    // Fractured earthquake fissures across asphalt
-    ctx.strokeStyle = "rgba(5, 8, 12, 0.85)";
-    ctx.lineWidth = 2.6;
-    for (const crack of this.cracks) {
-      ctx.beginPath();
-      crack.forEach((pt, idx) => {
-        if (idx === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
-      });
-      ctx.stroke();
-    }
-
-    // District boundary hazard border
-    ctx.strokeStyle = "rgba(245, 158, 11, 0.35)";
-    ctx.lineWidth = 4;
-    ctx.strokeRect(10, 10, WORLD_WIDTH - 20, WORLD_HEIGHT - 20);
-  }
-
   _drawCraters(ctx) {
     for (const c of this.craters) {
-      ctx.fillStyle = `rgba(6, 9, 13, ${c.alpha})`;
+      ctx.fillStyle = `rgba(8, 11, 15, ${c.alpha})`;
       ctx.beginPath();
       ctx.arc(c.x, c.y, c.radius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     }
   }
 
-  _drawSafeZone(ctx) {
-    const z = SAFE_ZONE;
+  _drawRescueZones(ctx) {
     const carrying = this.player.carrying.length > 0;
-    const pulse = 0.5 + 0.5 * Math.sin(this.globalTime * 4);
+    const pulse = 0.5 + 0.5 * Math.sin(this.globalTime * 4.5);
 
-    // Subtle ground floodlight glow
-    const grad = ctx.createRadialGradient(z.x, z.y, 12, z.x, z.y, z.radius + 36);
-    grad.addColorStop(0, `rgba(16, 185, 129, ${carrying ? 0.24 + pulse * 0.08 : 0.15})`);
-    grad.addColorStop(1, "rgba(16, 185, 129, 0)");
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(z.x, z.y, z.radius + 36, 0, Math.PI * 2);
-    ctx.fill();
+    for (const z of RESCUE_ZONES) {
+      // Soft emerald staging floor wash
+      ctx.fillStyle = carrying
+        ? `rgba(16, 185, 129, ${0.18 + pulse * 0.1})`
+        : "rgba(16, 185, 129, 0.11)";
+      ctx.fillRect(z.x, z.y, z.w, z.h);
 
-    // Concrete helipad ring
-    ctx.fillStyle = "#162027";
-    ctx.beginPath();
-    ctx.arc(z.x, z.y, z.radius, 0, Math.PI * 2);
-    ctx.fill();
+      // Solid outer emerald rim
+      ctx.strokeStyle = carrying ? "#34d399" : "#10b981";
+      ctx.lineWidth = carrying ? 3 : 2;
+      ctx.strokeRect(z.x, z.y, z.w, z.h);
 
-    ctx.strokeStyle = carrying ? "#34d399" : "#10b981";
-    ctx.lineWidth = carrying ? 4.5 : 3;
-    ctx.beginPath();
-    ctx.arc(z.x, z.y, z.radius - 4, 0, Math.PI * 2);
-    ctx.stroke();
+      // Animated inner dashed drop-off border
+      ctx.save();
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.52)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([10, 8]);
+      ctx.lineDashOffset = -this.globalTime * 16;
+      ctx.strokeRect(z.x + 6, z.y + 6, z.w - 12, z.h - 12);
+      ctx.restore();
 
-    // Inner dashed extraction perimeter
-    ctx.save();
-    ctx.strokeStyle = "rgba(16, 185, 129, 0.55)";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([12, 10]);
-    ctx.lineDashOffset = -this.globalTime * 18;
-    ctx.beginPath();
-    ctx.arc(z.x, z.y, z.radius - 16, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    // Helipad "H" stencil
-    ctx.fillStyle = "rgba(16, 185, 129, 0.72)";
-    ctx.font = "800 58px 'Barlow Condensed', sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("H", z.x, z.y - 4);
-
-    ctx.fillStyle = "rgba(209, 250, 229, 0.78)";
-    ctx.font = "600 11px 'IBM Plex Mono', monospace";
-    ctx.fillText("SAFE ZONE", z.x, z.y + 42);
-
-    // 4 corner perimeter strobe beacons
-    for (let i = 0; i < 4; i++) {
-      const a = Math.PI / 4 + (i * Math.PI) / 2;
-      const bx = z.x + Math.cos(a) * (z.radius + 4);
-      const by = z.y + Math.sin(a) * (z.radius + 4);
-      ctx.fillStyle = pulse > 0.45 ? "#34d399" : "#065f46";
-      ctx.beginPath();
-      ctx.arc(bx, by, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  _drawBuildings(ctx) {
-    for (const b of BUILDINGS) {
-      // Soft directional shadow
-      ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
-      ctx.fillRect(b.x + 10, b.y + 12, b.w, b.h);
-
-      // Rooftop body
-      ctx.fillStyle = "#1e2733";
-      ctx.fillRect(b.x, b.y, b.w, b.h);
-
-      // Inner sunken roof deck
-      ctx.fillStyle = "#161d26";
-      ctx.fillRect(b.x + 12, b.y + 12, b.w - 24, b.h - 24);
-
-      // Concrete parapet border
-      ctx.strokeStyle = "#334155";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(b.x, b.y, b.w, b.h);
-
-      // Simple rooftop HVAC blocks for urban scale
-      ctx.fillStyle = "#263140";
-      ctx.fillRect(b.x + 26, b.y + 24, 34, 24);
-      ctx.fillRect(b.x + b.w - 58, b.y + b.h - 46, 30, 22);
-
-      // Diagonal structural fracture line on damaged roofs
-      if (b.damage > 0.35) {
-        ctx.strokeStyle = "#0b0f14";
-        ctx.lineWidth = 2.4;
+      // Corner beacon LEDs
+      [
+        [z.x, z.y],
+        [z.x + z.w, z.y],
+        [z.x, z.y + z.h],
+        [z.x + z.w, z.y + z.h],
+      ].forEach(([bx, by]) => {
+        ctx.fillStyle = pulse > 0.45 ? "#34d399" : "#065f46";
         ctx.beginPath();
-        ctx.moveTo(b.x + b.w * 0.25, b.y + 14);
-        ctx.lineTo(b.x + b.w * 0.48, b.y + b.h * 0.48);
-        ctx.lineTo(b.x + b.w * 0.36, b.y + b.h - 14);
-        ctx.stroke();
-      }
+        ctx.arc(bx, by, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+      });
 
-      // Quiet stenciled block identifier
-      ctx.fillStyle = "rgba(148, 163, 184, 0.28)";
-      ctx.font = "600 18px 'IBM Plex Mono', monospace";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "top";
-      ctx.fillText(b.label, b.x + 20, b.y + b.h - 32);
-
-      // Subtle amber warning strip near bottom edge
-      ctx.fillStyle = "rgba(245, 158, 11, 0.42)";
-      ctx.fillRect(b.x + 16, b.y + b.h - 3, 42, 3);
-    }
-  }
-
-  _drawRubble(ctx) {
-    for (const r of this.rubble) {
-      if (r.hitFlash > 0) r.hitFlash = Math.max(0, r.hitFlash - 0.04);
-      const rng = seededRandom(r.seed);
-
-      // Ground dust halo
-      ctx.fillStyle = "rgba(71, 85, 105, 0.25)";
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.radius + 9, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Cluster of angular concrete slabs
-      const count = 6;
-      for (let i = 0; i < count; i++) {
-        const ang = (i / count) * Math.PI * 2 + rng() * 0.5;
-        const distOff = rng() * (r.radius * 0.45);
-        const sx = r.x + Math.cos(ang) * distOff;
-        const sy = r.y + Math.sin(ang) * distOff;
-        const sw = 14 + rng() * 14;
-        const sh = 10 + rng() * 12;
-
-        ctx.save();
-        ctx.translate(sx, sy);
-        ctx.rotate(rng() * Math.PI);
-        ctx.fillStyle = r.hitFlash > 0.1 ? "#cbd5e1" : i % 2 === 0 ? "#475569" : "#3f4c5d";
-        ctx.fillRect(-sw / 2, -sh / 2, sw, sh);
-        ctx.strokeStyle = "#1e293b";
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(-sw / 2, -sh / 2, sw, sh);
-        ctx.restore();
-      }
-
-      // If trapping a survivor, pulse an amber beacon through the rubble
-      if (r.hasSurvivor) {
-        const pulse = 0.5 + 0.5 * Math.sin(this.globalTime * 6);
-        ctx.strokeStyle = `rgba(245, 158, 11, ${0.45 + pulse * 0.5})`;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(r.x, r.y, r.radius + 4 + pulse * 6, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.fillStyle = "#f59e0b";
-        ctx.font = "700 10px 'IBM Plex Mono', monospace";
+      // Medical cross / exit icon inside zone
+      if (z.id === "triage") {
+        ctx.fillStyle = "rgba(16, 185, 129, 0.55)";
+        ctx.fillRect(z.cx - 4, z.cy - 22, 8, 22);
+        ctx.fillRect(z.cx - 11, z.cy - 15, 22, 8);
+      } else {
+        ctx.fillStyle = "rgba(16, 185, 129, 0.62)";
+        ctx.font = "800 26px 'Barlow Condensed', sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("TRAPPED", r.x, r.y - r.radius - 10);
+        ctx.textBaseline = "middle";
+        ctx.fillText("H", z.cx, z.cy - 14);
       }
 
-      // Progress ring if partially cleared
-      if (r.hp < r.maxHp) {
-        const pct = clamp(1 - r.hp / r.maxHp, 0, 1);
-        ctx.strokeStyle = "rgba(15, 23, 42, 0.85)";
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.arc(r.x, r.y, r.radius + 10, 0, Math.PI * 2);
-        ctx.stroke();
+      ctx.fillStyle = "rgba(209, 250, 229, 0.9)";
+      ctx.font = "700 11px 'IBM Plex Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(z.label, z.cx, z.cy + 15);
 
-        ctx.strokeStyle = "#f59e0b";
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.arc(r.x, r.y, r.radius + 10, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2);
-        ctx.stroke();
-      }
+      ctx.fillStyle = "rgba(167, 243, 208, 0.62)";
+      ctx.font = "500 9px 'IBM Plex Mono', monospace";
+      ctx.fillText(z.sublabel, z.cx, z.cy + 29);
     }
   }
 
   _drawVents(ctx) {
     for (const v of this.vents) {
-      // Base grated pipe
-      ctx.fillStyle = "#1f2937";
+      // Industrial pipe flange
+      ctx.fillStyle = "#1e293b";
       ctx.beginPath();
-      ctx.arc(v.x, v.y, 16, 0, Math.PI * 2);
+      ctx.arc(v.x, v.y, 13, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "#475569";
+      ctx.strokeStyle = "#64748b";
       ctx.lineWidth = 2;
       ctx.stroke();
 
       if (v.state === "warning") {
         const p = 0.5 + 0.5 * Math.sin(this.globalTime * 18);
-        ctx.strokeStyle = `rgba(245, 158, 11, ${0.4 + p * 0.4})`;
+        ctx.strokeStyle = `rgba(245, 158, 11, ${0.42 + p * 0.42})`;
         ctx.lineWidth = 2;
-        ctx.setLineDash([8, 6]);
+        ctx.setLineDash([7, 5]);
         ctx.beginPath();
         ctx.arc(v.x, v.y, v.radius, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
       } else if (v.state === "active") {
-        const grad = ctx.createRadialGradient(v.x, v.y, 6, v.x, v.y, v.radius);
-        grad.addColorStop(0, "rgba(239, 68, 68, 0.65)");
-        grad.addColorStop(0.6, "rgba(245, 158, 11, 0.32)");
+        const grad = ctx.createRadialGradient(v.x, v.y, 4, v.x, v.y, v.radius);
+        grad.addColorStop(0, "rgba(239, 68, 68, 0.68)");
+        grad.addColorStop(0.6, "rgba(245, 158, 11, 0.3)");
         grad.addColorStop(1, "rgba(245, 158, 11, 0)");
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(v.x, v.y, v.radius, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = "rgba(239, 68, 68, 0.78)";
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = "rgba(239, 68, 68, 0.8)";
+        ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(v.x, v.y, v.radius, 0, Math.PI * 2);
         ctx.stroke();
@@ -1651,21 +2271,20 @@ class EarthquakeGame {
     for (const strike of this.debrisStrikes) {
       const progress = clamp(1 - strike.timer / strike.duration, 0, 1);
 
-      ctx.fillStyle = `rgba(239, 68, 68, ${0.08 + progress * 0.16})`;
+      ctx.fillStyle = `rgba(239, 68, 68, ${0.1 + progress * 0.16})`;
       ctx.beginPath();
       ctx.arc(strike.x, strike.y, strike.radius, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.save();
       ctx.strokeStyle = "#ef4444";
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([10, 7]);
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([9, 6]);
       ctx.beginPath();
       ctx.arc(strike.x, strike.y, strike.radius, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
 
-      // Shrinking shadow impact ring
       ctx.strokeStyle = "#fbbf24";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1674,46 +2293,105 @@ class EarthquakeGame {
     }
   }
 
+  _drawRubble(ctx) {
+    for (const r of this.rubble) {
+      if (r.hitFlash > 0) r.hitFlash = Math.max(0, r.hitFlash - 0.04);
+      const rng = seededRandom(r.seed);
+
+      // Plaster dust halo
+      ctx.fillStyle = "rgba(100, 116, 139, 0.24)";
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.radius + 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Angular concrete slabs + rebar rods
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2 + rng() * 0.5;
+        const distOff = rng() * (r.radius * 0.42);
+        const sx = r.x + Math.cos(ang) * distOff;
+        const sy = r.y + Math.sin(ang) * distOff;
+        const sw = 12 + rng() * 12;
+        const sh = 9 + rng() * 10;
+
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(rng() * Math.PI);
+        ctx.fillStyle = r.hitFlash > 0.1 ? "#e2e8f0" : i % 2 === 0 ? "#64748b" : "#475569";
+        ctx.fillRect(-sw / 2, -sh / 2, sw, sh);
+        ctx.strokeStyle = "#1e293b";
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(-sw / 2, -sh / 2, sw, sh);
+        ctx.restore();
+      }
+
+      if (r.hasSurvivor) {
+        const pulse = 0.5 + 0.5 * Math.sin(this.globalTime * 6);
+        ctx.strokeStyle = `rgba(245, 158, 11, ${0.45 + pulse * 0.5})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius + 4 + pulse * 5, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = "#f59e0b";
+        ctx.font = "700 9px 'IBM Plex Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("TRAPPED", r.x, r.y - r.radius - 9);
+      }
+
+      if (r.hp < r.maxHp) {
+        const pct = clamp(1 - r.hp / r.maxHp, 0, 1);
+        ctx.strokeStyle = "rgba(11, 15, 20, 0.88)";
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius + 9, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius + 9, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
   _drawMedkits(ctx) {
     for (const m of this.medkits) {
-      const bob = Math.sin(m.pulse) * 2;
-      ctx.fillStyle = "rgba(16, 185, 129, 0.18)";
+      const bob = Math.sin(m.pulse) * 1.8;
+      ctx.fillStyle = "rgba(16, 185, 129, 0.2)";
       ctx.beginPath();
-      ctx.arc(m.x, m.y, m.radius + 9 + bob, 0, Math.PI * 2);
+      ctx.arc(m.x, m.y, m.radius + 8 + bob, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = "#f1f5f9";
-      ctx.fillRect(m.x - 11, m.y - 9, 22, 18);
+      ctx.fillRect(m.x - 10, m.y - 8, 20, 16);
       ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 1.8;
-      ctx.strokeRect(m.x - 11, m.y - 9, 22, 18);
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(m.x - 10, m.y - 8, 20, 16);
 
       ctx.fillStyle = "#10b981";
-      ctx.fillRect(m.x - 2.5, m.y - 6, 5, 12);
-      ctx.fillRect(m.x - 6, m.y - 2.5, 12, 5);
+      ctx.fillRect(m.x - 2.2, m.y - 5.2, 4.4, 10.4);
+      ctx.fillRect(m.x - 5.2, m.y - 2.2, 10.4, 4.4);
     }
   }
 
   _drawSurvivors(ctx) {
     for (const s of this.survivors) {
-      if (s.state === "rescued" || s.state === "lost") continue;
-      if (s.trapped) continue; // visual handled by glowing rubble beacon
+      if (s.state === "rescued" || s.state === "lost" || s.trapped) continue;
 
       const isWaiting = s.state === "waiting";
       const pct = clamp(s.stability / 100, 0, 1);
       const statusColor = pct > 0.55 ? "#10b981" : pct > 0.28 ? "#f59e0b" : "#ef4444";
 
       if (isWaiting) {
-        // Pulsing locator ring
         const pulse = (s.pulsePhase % (Math.PI * 2)) / (Math.PI * 2);
         ctx.strokeStyle = `rgba(245, 158, 11, ${(1 - pulse) * 0.55})`;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.arc(s.x, s.y, s.radius + 6 + pulse * 20, 0, Math.PI * 2);
+        ctx.arc(s.x, s.y, s.radius + 5 + pulse * 18, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Survivor top-down body
       ctx.fillStyle = "rgba(0,0,0,0.4)";
       ctx.beginPath();
       ctx.arc(s.x + 2, s.y + 3, s.radius, 0, Math.PI * 2);
@@ -1724,33 +2402,32 @@ class EarthquakeGame {
       ctx.arc(s.x, s.y, s.radius - 1, 0, Math.PI * 2);
       ctx.fill();
 
-      // Safety vest shoulder arc
+      // Safety vest arc
       ctx.strokeStyle = "#f97316";
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.arc(s.x, s.y, s.radius - 3.5, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.arc(s.x, s.y, s.radius - 3.2, Math.PI * 0.15, Math.PI * 0.85);
       ctx.stroke();
 
       // Head
       ctx.fillStyle = "#334155";
       ctx.beginPath();
-      ctx.arc(s.x, s.y - 2, 5.2, 0, Math.PI * 2);
+      ctx.arc(s.x, s.y - 2, 4.6, 0, Math.PI * 2);
       ctx.fill();
 
-      // Stability bar + text label (non-hue-only affordance)
       if (isWaiting) {
-        const bw = 38;
-        const bh = 5;
-        ctx.fillStyle = "rgba(11, 15, 20, 0.88)";
-        ctx.fillRect(s.x - bw / 2, s.y - 28, bw, bh);
+        const bw = 34;
+        const bh = 4.5;
+        ctx.fillStyle = "rgba(11, 15, 20, 0.9)";
+        ctx.fillRect(s.x - bw / 2, s.y - 25, bw, bh);
         ctx.fillStyle = statusColor;
-        ctx.fillRect(s.x - bw / 2, s.y - 28, bw * pct, bh);
+        ctx.fillRect(s.x - bw / 2, s.y - 25, bw * pct, bh);
 
         if (pct <= 0.35) {
           ctx.fillStyle = "#fca5a5";
-          ctx.font = "700 10px 'IBM Plex Mono', monospace";
+          ctx.font = "700 9px 'IBM Plex Mono', monospace";
           ctx.textAlign = "center";
-          ctx.fillText("CRITICAL", s.x, s.y - 33);
+          ctx.fillText("CRITICAL", s.x, s.y - 30);
         }
       }
     }
@@ -1759,22 +2436,22 @@ class EarthquakeGame {
   _drawPlayer(ctx) {
     const p = this.player;
 
-    // Directional rescue headlamp cone
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(p.angle);
-    const beam = ctx.createRadialGradient(12, 0, 6, 12, 0, 210);
+
+    // Focused headlamp cone illuminating interior dust
+    const beam = ctx.createRadialGradient(10, 0, 5, 10, 0, 175);
     beam.addColorStop(0, "rgba(253, 230, 138, 0.24)");
     beam.addColorStop(0.55, "rgba(245, 158, 11, 0.08)");
     beam.addColorStop(1, "rgba(245, 158, 11, 0)");
     ctx.fillStyle = beam;
     ctx.beginPath();
-    ctx.moveTo(8, 0);
-    ctx.arc(8, 0, 210, -0.46, 0.46);
+    ctx.moveTo(6, 0);
+    ctx.arc(6, 0, 175, -0.45, 0.45);
     ctx.closePath();
     ctx.fill();
 
-    // Squash & stretch during actions
     const sx = p.squash;
     const sy = 2 - p.squash;
     ctx.scale(sx, sy);
@@ -1782,45 +2459,65 @@ class EarthquakeGame {
     // Shadow
     ctx.fillStyle = "rgba(0,0,0,0.45)";
     ctx.beginPath();
-    ctx.ellipse(-1, 3, 17, 15, 0, 0, Math.PI * 2);
+    ctx.ellipse(-1, 3, 15, 13.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Oxygen pack
     ctx.fillStyle = "#64748b";
-    ctx.fillRect(-17, -7, 8, 14);
+    ctx.fillRect(-15, -6, 7, 12);
 
-    // Shoulders / turnout coat
+    // Turnout coat
     ctx.fillStyle = p.hitFlash > 0.2 ? "#ffffff" : "#1e293b";
     ctx.beginPath();
-    ctx.ellipse(0, 0, 13, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, 12, 14.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = "#f59e0b";
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    // High-vis rescue helmet
+    // High-vis helmet
     ctx.fillStyle = p.hitFlash > 0.2 ? "#fecaca" : "#f59e0b";
     ctx.beginPath();
-    ctx.arc(2, 0, 9.2, 0, Math.PI * 2);
+    ctx.arc(2, 0, 8.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = "#0b0f14";
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.5;
     ctx.stroke();
 
     // Headlamp lens glint
     ctx.fillStyle = "#fef9c3";
-    ctx.fillRect(9, -3.5, 4, 7);
+    ctx.fillRect(8, -3, 3.5, 6);
 
     ctx.restore();
 
-    // Subtle world-space stamina arc when below 96%
     if (p.stamina < 96) {
       const pct = clamp(p.stamina / p.maxStamina, 0, 1);
-      ctx.strokeStyle = "rgba(245, 158, 11, 0.65)";
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = "rgba(245, 158, 11, 0.72)";
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 25, Math.PI * 0.68, Math.PI * 0.68 + Math.PI * 0.64 * pct);
+      ctx.arc(p.x, p.y, 22, Math.PI * 0.68, Math.PI * 0.68 + Math.PI * 0.64 * pct);
       ctx.stroke();
+    }
+  }
+
+  _drawEmergencyLighting(ctx) {
+    // Subtle overhead ambient emergency pool lighting for atmospheric depth
+    for (const l of LIGHT_FIXTURES) {
+      let intensity = 0.065;
+      if (l.flicker) {
+        const wave = Math.sin(this.globalTime * 7.2 + l.phase) * Math.sin(this.globalTime * 2.3 + l.phase);
+        intensity = wave > 0.52 ? 0.025 : 0.075;
+      }
+      if (this.quakeActiveTimer > 0 && l.flicker) {
+        intensity = Math.random() > 0.5 ? 0.095 : 0.02;
+      }
+      const grad = ctx.createRadialGradient(l.x, l.y, 8, l.x, l.y, l.r);
+      grad.addColorStop(0, `rgba(${l.color}, ${intensity})`);
+      grad.addColorStop(1, `rgba(${l.color}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(l.x, l.y, l.r, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -1839,7 +2536,7 @@ class EarthquakeGame {
     ctx.textBaseline = "middle";
     for (const ft of this.floatTexts) {
       ctx.globalAlpha = clamp(ft.life / ft.maxLife, 0, 1);
-      ctx.font = "700 13px 'IBM Plex Mono', monospace";
+      ctx.font = "700 12px 'IBM Plex Mono', monospace";
       ctx.fillStyle = "#0b0f14";
       ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
       ctx.fillStyle = ft.color;
@@ -1849,7 +2546,7 @@ class EarthquakeGame {
   }
 
   _drawAmbientDust(ctx) {
-    ctx.fillStyle = "#cbd5e1";
+    ctx.fillStyle = "#e2e8f0";
     for (const d of this.ambientDust) {
       ctx.globalAlpha = d.a;
       ctx.beginPath();
@@ -1857,51 +2554,6 @@ class EarthquakeGame {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
-  }
-
-  _drawEdgeIndicators(ctx) {
-    const targets = [];
-    for (const s of this.survivors) {
-      if (s.state === "waiting") {
-        targets.push({
-          x: s.x,
-          y: s.y,
-          color: s.stability < 35 ? "#ef4444" : "#f59e0b",
-          label: s.trapped ? "T" : "S",
-        });
-      }
-    }
-    if (this.player.carrying.length > 0) {
-      targets.push({ x: SAFE_ZONE.x, y: SAFE_ZONE.y, color: "#10b981", label: "H" });
-    }
-
-    const margin = 42;
-    const halfW = this.viewW / 2 - margin;
-    const halfH = this.viewH / 2 - margin;
-
-    for (const t of targets) {
-      const dx = t.x - this.camX;
-      const dy = t.y - this.camY;
-      if (Math.abs(dx) < halfW && Math.abs(dy) < halfH) continue;
-
-      const ang = Math.atan2(dy, dx);
-      const scale = Math.min(halfW / Math.max(1, Math.abs(dx)), halfH / Math.max(1, Math.abs(dy)));
-      const ix = this.viewW / 2 + dx * scale;
-      const iy = this.viewH / 2 + dy * scale;
-
-      ctx.save();
-      ctx.translate(ix, iy);
-      ctx.rotate(ang);
-      ctx.fillStyle = t.color;
-      ctx.beginPath();
-      ctx.moveTo(11, 0);
-      ctx.lineTo(-7, -7);
-      ctx.lineTo(-4, 0);
-      ctx.lineTo(-7, 7);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
   }
 }
 

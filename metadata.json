@@ -1,6 +1,6 @@
 {
   "name": "G0979: Earthquake Response",
-  "description": "A top-down emergency search-and-rescue HTML5 Canvas game set in a quake-damaged urban district.",
+  "description": "A single-screen top-down emergency search-and-rescue HTML5 Canvas game set inside a quake-damaged building.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
