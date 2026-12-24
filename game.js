@@ -30,8 +30,18 @@ const SECTOR_CONFIGS = [
     survivorsTotal: 3,
     trappedCount: 0,
     extraRubble: 0,
-    quakesEnabled: false,
-    quakeInterval: 999,
+    quakesEnabled: true,
+    quakeFirstDelay: 9.0,
+    quakeInterval: 22.0,
+    quakeWarningDuration: 2.8,
+    quakeDuration: 2.5,
+    quakeSpawnInterval: 1.15,
+    quakeShakeStrength: 2.3,
+    debrisRadius: 34,
+    debrisWindup: 2.2,
+    debrisDamage: 10,
+    debrisDropsRubble: true,
+    maxQuakeRubble: 4,
     ventCount: 0,
     drainRate: 0.25, // Low-hazard calm training pace
   },
@@ -43,6 +53,14 @@ const SECTOR_CONFIGS = [
     extraRubble: 2,
     quakesEnabled: true,
     quakeInterval: 15,
+    quakeWarningDuration: 2.0,
+    quakeDuration: 3.2,
+    quakeSpawnInterval: 0.92,
+    quakeShakeStrength: 3.8,
+    debrisRadius: 48,
+    debrisWindup: 1.7,
+    debrisDamage: 20,
+    debrisDropsRubble: false,
     ventCount: 3,
     drainRate: 1.85,
   },
@@ -54,6 +72,14 @@ const SECTOR_CONFIGS = [
     extraRubble: 2,
     quakesEnabled: true,
     quakeInterval: 12.5,
+    quakeWarningDuration: 2.0,
+    quakeDuration: 3.2,
+    quakeSpawnInterval: 0.85,
+    quakeShakeStrength: 4.1,
+    debrisRadius: 48,
+    debrisWindup: 1.6,
+    debrisDamage: 20,
+    debrisDropsRubble: false,
     ventCount: 4,
     drainRate: 2.15,
   },
@@ -148,6 +174,45 @@ const TRAINING_LAYOUT = {
     { x: 248, y: 292 }, // West Office
     { x: 640, y: 218 }, // North Hall
     { x: 1032, y: 292 }, // East Break Room
+  ],
+  // Beginner-friendly active floor cracks (open side-lanes, never blocking safe paths or doors)
+  floorCracks: [
+    { id: "fc1", x: 422, y: 566, w: 96, h: 18, cycle: 14, warnDur: 2.6, openDur: 5.2, offset: 4.5 },
+    { id: "fc2", x: 764, y: 566, w: 96, h: 18, cycle: 15, warnDur: 2.6, openDur: 5.2, offset: 9.0 },
+    { id: "fc3", x: 432, y: 204, w: 72, h: 16, cycle: 16, warnDur: 2.6, openDur: 4.8, offset: 6.5 },
+  ],
+  // Beginner-friendly unstable tall furniture (wobbles & warns before tipping into clear side footprint)
+  unstableProps: [
+    {
+      id: "up1",
+      type: "filing_cabinets",
+      baseX: 84,
+      baseY: 312,
+      baseW: 36,
+      baseH: 66,
+      tipX: 122,
+      tipY: 312,
+      tipW: 50,
+      tipH: 66,
+      dir: "right",
+      warnDur: 2.6,
+      triggerTimer: 10.5,
+    },
+    {
+      id: "up2",
+      type: "metal_shelf",
+      baseX: 1160,
+      baseY: 312,
+      baseW: 36,
+      baseH: 66,
+      tipX: 1108,
+      tipY: 312,
+      tipW: 50,
+      tipH: 66,
+      dir: "left",
+      warnDur: 2.6,
+      triggerTimer: 15.0,
+    },
   ],
   fixedSpawns: true,
 };
@@ -543,6 +608,21 @@ class SoundEngine {
     this.playTone(72, 0.45, "triangle", 0.08, 56);
   }
 
+  playCrackWarning() {
+    this.playNoiseBurst(0.18, 620, 0.09);
+    this.playTone(190, 0.16, "sawtooth", 0.04, 120);
+  }
+
+  playCreakWarning() {
+    this.playTone(165, 0.24, "triangle", 0.055, 118);
+    setTimeout(() => this.playTone(130, 0.2, "sawtooth", 0.035, 96), 110);
+  }
+
+  playThud() {
+    this.playNoiseBurst(0.28, 280, 0.2);
+    this.playTone(76, 0.22, "sine", 0.13, 34);
+  }
+
   playDamage() {
     this.playTone(150, 0.18, "sawtooth", 0.12, 65);
     this.playNoiseBurst(0.16, 550, 0.14);
@@ -605,11 +685,17 @@ class EarthquakeGame {
     this.survivors = [];
     this.rubble = [];
     this.debrisStrikes = [];
+    this.floorCracks = [];
+    this.unstableProps = [];
     this.vents = [];
     this.medkits = [];
     this.craters = [];
     this.particles = [];
     this.floatTexts = [];
+    this.prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     // Hazard cycle
     this.quakeCooldown = 14;
@@ -950,6 +1036,8 @@ class EarthquakeGame {
     this.survivors = [];
     this.rubble = [];
     this.debrisStrikes = [];
+    this.floorCracks = [];
+    this.unstableProps = [];
     this.craters = [];
     this.medkits = [];
     this.particles = [];
@@ -967,6 +1055,8 @@ class EarthquakeGame {
             signs: EMERGENCY_SIGNS,
             lights: LIGHT_FIXTURES,
             spawnPoints: SURVIVOR_SPAWN_POINTS,
+            floorCracks: [],
+            unstableProps: [],
             fixedSpawns: false,
           };
 
@@ -1067,10 +1157,31 @@ class EarthquakeGame {
       id: idx,
     }));
 
+    this.floorCracks = (this.activeLayout.floorCracks || []).map((fc) => ({
+      ...fc,
+      cycle: fc.cycle * (this.difficulty === "intense" ? 0.85 : 1),
+      timer: fc.offset % (fc.cycle * (this.difficulty === "intense" ? 0.85 : 1)),
+      state: "idle",
+      warnProgress: 0,
+      seed: Math.floor(rng() * 1000),
+    }));
+
+    this.unstableProps = (this.activeLayout.unstableProps || []).map((up) => ({
+      ...up,
+      timer: up.triggerTimer * (this.difficulty === "intense" ? 0.82 : 1),
+      warnTimer: 0,
+      tipAnim: 0,
+      state: "idle", // idle | warning | tipped
+      wobblePhase: Math.random() * Math.PI * 2,
+    }));
+
     this.medkits.push({ x: MEDKIT_POINTS[0].x, y: MEDKIT_POINTS[0].y, radius: 13, pulse: 0 });
     this.medkitSpawnTimer = 18;
 
-    this.quakeCooldown = cfg.quakeInterval * intenseMul * 0.72;
+    this.quakeCooldown =
+      cfg.quakeFirstDelay !== undefined
+        ? cfg.quakeFirstDelay * intenseMul
+        : cfg.quakeInterval * intenseMul * 0.72;
     this.quakeWarningTimer = 0;
     this.quakeActiveTimer = 0;
     this.quakeSpawnTimer = 0;
@@ -1715,10 +1826,23 @@ class EarthquakeGame {
       ctx.fillRect(f.x, f.y, f.w, f.h);
       ctx.strokeStyle = "#1e293b";
       ctx.lineWidth = 2;
-      for (let cx = f.x; cx < f.x + f.w; cx += 33) {
-        ctx.strokeRect(cx, f.y, 33, f.h);
-        ctx.fillStyle = "#cbd5e1";
-        ctx.fillRect(cx + 12, f.y + f.h - 6, 9, 3);
+      if (f.h > f.w) {
+        const step = 22;
+        for (let cy = f.y; cy < f.y + f.h; cy += step) {
+          const dh = Math.min(step, f.y + f.h - cy);
+          ctx.strokeRect(f.x, cy, f.w, dh);
+          ctx.fillStyle = "#cbd5e1";
+          ctx.fillRect(f.x + f.w - 6, cy + dh / 2 - 4, 3, 8);
+        }
+      } else {
+        for (let cx = f.x; cx < f.x + f.w; cx += 33) {
+          const dw = Math.min(33, f.x + f.w - cx);
+          ctx.strokeRect(cx, f.y, dw, f.h);
+          if (dw >= 20) {
+            ctx.fillStyle = "#cbd5e1";
+            ctx.fillRect(cx + dw / 2 - 4, f.y + f.h - 6, 9, 3);
+          }
+        }
       }
     } else if (f.type === "vending") {
       ctx.fillStyle = "#334155";
@@ -1767,10 +1891,17 @@ class EarthquakeGame {
       ctx.strokeStyle = "#1e293b";
       ctx.lineWidth = 2;
       ctx.strokeRect(f.x, f.y, f.w, f.h);
-      ctx.fillStyle = "#92400e";
-      ctx.fillRect(f.x + 8, f.y + 6, 18, 18);
-      ctx.fillStyle = "#475569";
-      ctx.fillRect(f.x + 36, f.y + 5, 24, 20);
+      if (f.h > f.w) {
+        ctx.fillStyle = "#92400e";
+        ctx.fillRect(f.x + 6, f.y + 8, f.w - 12, 18);
+        ctx.fillStyle = "#475569";
+        ctx.fillRect(f.x + 6, f.y + 34, f.w - 12, 22);
+      } else {
+        ctx.fillStyle = "#92400e";
+        ctx.fillRect(f.x + 8, f.y + 6, 18, 18);
+        ctx.fillStyle = "#475569";
+        ctx.fillRect(f.x + 36, f.y + 5, 24, 20);
+      }
     } else if (f.type === "reception") {
       ctx.fillStyle = "#334155";
       ctx.fillRect(f.x, f.y, f.w, f.h);
@@ -1920,6 +2051,8 @@ class EarthquakeGame {
     this._updatePlayer(dt);
     this._updateQuakeCycle(dt);
     this._updateDebrisStrikes(dt);
+    this._updateFloorCracks(dt);
+    this._updateUnstableProps(dt);
     this._updateVents(dt);
     this._updateSurvivors(dt);
     this._updateMedkits(dt);
@@ -2140,6 +2273,18 @@ class EarthquakeGame {
 
       for (const w of this.activeLayout.walls) this._pushCircleFromRect(p, w);
       for (const f of this.activeLayout.furniture) this._pushCircleFromRect(p, f);
+
+      // Solid active floor cracks block player movement
+      for (const fc of this.floorCracks) {
+        if (fc.state === "open") {
+          this._pushCircleFromRect(p, fc);
+        }
+      }
+
+      // Solid unstable furniture (both upright & tipped footprints) block movement
+      for (const up of this.unstableProps) {
+        this._pushCircleFromRect(p, this._getUnstablePropRect(up));
+      }
 
       for (const r of this.rubble) {
         const dx = p.x - r.x;
@@ -2432,18 +2577,25 @@ class EarthquakeGame {
       return;
     }
     const intenseMul = this.difficulty === "intense" ? 0.78 : 1;
+    const isTraining = this.activeLayout.isTraining;
+    const warnDur = cfg.quakeWarningDuration || 2.0;
+    const activeDur = cfg.quakeDuration || 3.2;
+    const spawnEvery = cfg.quakeSpawnInterval || 0.92;
+    const shakeMag = cfg.quakeShakeStrength || 3.8;
 
     if (this.quakeActiveTimer > 0) {
       this.quakeActiveTimer -= dt;
       this.quakeSpawnTimer -= dt;
       this.shakeTime = Math.max(this.shakeTime, 0.14);
-      this.shakeMagnitude = Math.max(this.shakeMagnitude, 3.8);
+      this.shakeMagnitude = Math.max(this.shakeMagnitude, shakeMag);
       this.elQuakeBanner.hidden = false;
-      this.elQuakeBannerText.textContent = "Aftershock in progress — watch falling ceiling zones";
+      this.elQuakeBannerText.textContent = isTraining
+        ? "Tremor in progress — watch falling debris & marked hazards"
+        : "Aftershock in progress — watch falling ceiling zones";
 
       if (this.quakeSpawnTimer <= 0) {
         this._spawnDebrisStrike();
-        this.quakeSpawnTimer = 0.92;
+        this.quakeSpawnTimer = spawnEvery;
       }
 
       if (this.quakeActiveTimer <= 0) {
@@ -2456,12 +2608,19 @@ class EarthquakeGame {
     if (this.quakeWarningTimer > 0) {
       this.quakeWarningTimer -= dt;
       this.shakeTime = Math.max(this.shakeTime, 0.1);
-      this.shakeMagnitude = Math.max(this.shakeMagnitude, 1.5);
+      this.shakeMagnitude = Math.max(this.shakeMagnitude, isTraining ? 0.95 : 1.5);
       this.elQuakeBanner.hidden = false;
-      this.elQuakeBannerText.textContent = `Aftershock warning · ${this.quakeWarningTimer.toFixed(1)}s`;
+      this.elQuakeBannerText.textContent = isTraining
+        ? `Tremor warning · ${this.quakeWarningTimer.toFixed(1)}s — step clear of warnings`
+        : `Aftershock warning · ${this.quakeWarningTimer.toFixed(1)}s`;
       if (this.quakeWarningTimer <= 0) {
-        this.quakeActiveTimer = 3.2;
-        this.quakeSpawnTimer = 0.1;
+        this.quakeActiveTimer = activeDur;
+        this.quakeSpawnTimer = 0.15;
+        // Gently jostle one idle unstable furniture piece during a tremor
+        const nextUnstable = this.unstableProps.find((up) => up.state === "idle");
+        if (nextUnstable) {
+          this._startUnstableWarning(nextUnstable);
+        }
       }
       return;
     }
@@ -2469,28 +2628,54 @@ class EarthquakeGame {
     this.elQuakeBanner.hidden = true;
     this.quakeCooldown -= dt;
     if (this.quakeCooldown <= 0) {
-      this.quakeWarningTimer = 2.0;
+      this.quakeWarningTimer = warnDur;
       this.sound.playQuakeWarning();
     }
   }
 
   _spawnDebrisStrike() {
-    // Drop near player (fair dodge distance), avoiding rescue zone centers
-    const ang = Math.random() * Math.PI * 2;
-    const rad = 40 + Math.random() * 145;
-    let tx = clamp(this.player.x + Math.cos(ang) * rad, 110, 1170);
-    let ty = clamp(this.player.y + Math.sin(ang) * rad, 128, 632);
+    const cfg = SECTOR_CONFIGS[this.sectorIndex];
+    const isTraining = this.activeLayout.isTraining;
+    // Drop near player (fair dodge distance), avoiding rescue zones, doorways, and survivors
+    const minRad = isTraining ? 64 : 40;
+    const maxRad = isTraining ? 156 : 185;
+    let tx = this.player.x;
+    let ty = this.player.y;
+    let found = false;
 
-    if (this._inAnyRescueZone(tx, ty)) {
-      ty = Math.max(150, ty - 140);
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = minRad + Math.random() * (maxRad - minRad);
+      const cx = clamp(this.player.x + Math.cos(ang) * rad, 114, 1166);
+      const cy = clamp(this.player.y + Math.sin(ang) * rad, 130, 628);
+
+      if (this._inAnyRescueZone(cx, cy)) continue;
+      if (this._pointHitsStaticObstacle(cx, cy, 24)) continue;
+      if (this.survivors.some((s) => !s.saved && dist(cx, cy, s.x, s.y) < 52)) continue;
+
+      tx = cx;
+      ty = cy;
+      found = true;
+      break;
     }
 
+    if (!found) {
+      const fallbackY = this.player.y > 380 ? 340 : 480;
+      tx = clamp(this.player.x + (this.player.x < 640 ? 90 : -90), 120, 1160);
+      ty = fallbackY;
+      if (this._inAnyRescueZone(tx, ty)) return;
+    }
+
+    const windup = cfg.debrisWindup || 1.7;
+    const baseRadius = cfg.debrisRadius || 48;
     this.debrisStrikes.push({
       x: tx,
       y: ty,
-      radius: 48 + (this.difficulty === "intense" ? 8 : 0),
-      timer: 1.7,
-      duration: 1.7,
+      radius: baseRadius + (this.difficulty === "intense" ? 6 : 0),
+      timer: windup,
+      duration: windup,
+      damage: cfg.debrisDamage || 20,
+      small: isTraining,
     });
   }
 
@@ -2506,18 +2691,171 @@ class EarthquakeGame {
   }
 
   _detonateDebrisStrike(strike) {
-    this.sound.playImpact();
-    this._triggerShake(0.3, 8.5);
-    this.hitstopTimer = 0.04;
-    this.flashAlpha = 0.16;
-    this.craters.push({ x: strike.x, y: strike.y, radius: strike.radius * 0.48, alpha: 0.65 });
+    const cfg = SECTOR_CONFIGS[this.sectorIndex];
+    if (strike.small) {
+      this.sound.playThud();
+      this._triggerShake(0.2, 4.6);
+      this.flashAlpha = 0.08;
+    } else {
+      this.sound.playImpact();
+      this._triggerShake(0.3, 8.5);
+      this.hitstopTimer = 0.04;
+      this.flashAlpha = 0.16;
+    }
+
+    this.craters.push({ x: strike.x, y: strike.y, radius: strike.radius * 0.48, alpha: 0.6 });
     if (this.craters.length > 14) this.craters.shift();
-    this._spawnDust(strike.x, strike.y, 18, "#94a3b8", 160);
-    this._spawnDust(strike.x, strike.y, 7, "#ef4444", 105);
+    this._spawnDust(strike.x, strike.y, strike.small ? 12 : 18, "#94a3b8", strike.small ? 120 : 160);
+    this._spawnDust(strike.x, strike.y, strike.small ? 4 : 7, "#ef4444", strike.small ? 85 : 105);
 
     const d = dist(this.player.x, this.player.y, strike.x, strike.y);
-    if (d < strike.radius + this.player.radius * 0.45) {
-      this._damagePlayer(20, strike.x, strike.y);
+    if (d < strike.radius + this.player.radius * 0.4) {
+      this._damagePlayer(strike.damage || 20, strike.x, strike.y);
+    }
+
+    // Spawn small solid clearable fallen debris obstacle on Level 1 (capped so paths stay open)
+    if (cfg.debrisDropsRubble) {
+      const activeQuakeRubble = this.rubble.filter((r) => r.fromQuake).length;
+      const cap = cfg.maxQuakeRubble || 4;
+      const clearOfPlayer = dist(this.player.x, this.player.y, strike.x, strike.y) > 40;
+      const clearOfSurvivors = this.survivors.every(
+        (s) => s.saved || dist(s.x, s.y, strike.x, strike.y) > 46
+      );
+      const clearOfRubble = this.rubble.every((r) => dist(r.x, r.y, strike.x, strike.y) > 48);
+      const clearOfCracks = this.floorCracks.every((fc) => !this._circleHitsRect(strike.x, strike.y, 20, fc));
+      const clearOfUnstable = this.unstableProps.every(
+        (up) => !this._circleHitsRect(strike.x, strike.y, 22, this._getUnstablePropRect(up))
+      );
+
+      if (
+        activeQuakeRubble < cap &&
+        !this._inAnyRescueZone(strike.x, strike.y) &&
+        !this._pointHitsStaticObstacle(strike.x, strike.y, 24) &&
+        clearOfPlayer &&
+        clearOfSurvivors &&
+        clearOfRubble &&
+        clearOfCracks &&
+        clearOfUnstable
+      ) {
+        this.rubble.push({
+          id: 1200 + Math.floor(Math.random() * 9000),
+          x: strike.x,
+          y: strike.y,
+          radius: 16,
+          hp: 36,
+          maxHp: 36,
+          seed: Math.floor(Math.random() * 1000),
+          hitFlash: 0,
+          hasSurvivor: false,
+          fromQuake: true,
+        });
+      }
+    }
+  }
+
+  _circleHitsRect(cx, cy, r, rect) {
+    const closestX = clamp(cx, rect.x, rect.x + rect.w);
+    const closestY = clamp(cy, rect.y, rect.y + rect.h);
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy < r * r;
+  }
+
+  _pointHitsStaticObstacle(x, y, pad) {
+    for (const w of this.activeLayout.walls) {
+      if (this._circleHitsRect(x, y, pad, w)) return true;
+    }
+    for (const f of this.activeLayout.furniture) {
+      if (this._circleHitsRect(x, y, pad, f)) return true;
+    }
+    return false;
+  }
+
+  _getUnstablePropRect(up) {
+    if (up.state === "tipped") {
+      return { x: up.tipX, y: up.tipY, w: up.tipW, h: up.tipH };
+    }
+    return { x: up.baseX, y: up.baseY, w: up.baseW, h: up.baseH };
+  }
+
+  _startUnstableWarning(up) {
+    if (up.state !== "idle") return;
+    up.state = "warning";
+    up.warnTimer = up.warnDur;
+    this.sound.playCreakWarning();
+  }
+
+  _updateFloorCracks(dt) {
+    const p = this.player;
+    for (const fc of this.floorCracks) {
+      const prevState = fc.state;
+      fc.timer = (fc.timer + dt) % fc.cycle;
+      const warnStart = fc.cycle - fc.openDur - fc.warnDur;
+      const openStart = fc.cycle - fc.openDur;
+
+      if (fc.timer >= openStart) {
+        fc.state = "open";
+        fc.warnProgress = 1;
+        if (prevState !== "open") {
+          this.sound.playThud();
+          this._triggerShake(0.16, 2.5);
+          this._spawnDust(fc.x + fc.w / 2, fc.y + fc.h / 2, 10, "#94a3b8", 85);
+
+          // Safely push player to closest free edge if standing over seam when it opens
+          if (this._circleHitsRect(p.x, p.y, p.radius, fc)) {
+            const centerY = fc.y + fc.h / 2;
+            p.y = p.y <= centerY ? fc.y - p.radius - 2 : fc.y + fc.h + p.radius + 2;
+            this._damagePlayer(8, fc.x + fc.w / 2, centerY);
+          }
+        }
+      } else if (fc.timer >= warnStart) {
+        fc.state = "warning";
+        fc.warnProgress = clamp((fc.timer - warnStart) / fc.warnDur, 0, 1);
+        if (prevState !== "warning") {
+          this.sound.playCrackWarning();
+        }
+      } else {
+        fc.state = "idle";
+        fc.warnProgress = 0;
+      }
+    }
+  }
+
+  _updateUnstableProps(dt) {
+    const p = this.player;
+    for (const up of this.unstableProps) {
+      if (up.state === "idle") {
+        up.timer -= dt;
+        if (up.timer <= 0) {
+          this._startUnstableWarning(up);
+        }
+      } else if (up.state === "warning") {
+        up.wobblePhase += dt * 36;
+        up.warnTimer -= dt;
+        if (Math.random() < 0.14) {
+          this._spawnDust(up.baseX + up.baseW / 2, up.baseY + up.baseH / 2, 1, "#cbd5e1", 32);
+        }
+        if (up.warnTimer <= 0) {
+          up.state = "tipped";
+          up.tipAnim = 1;
+          this.sound.playThud();
+          this._triggerShake(0.24, 3.6);
+          const tipRect = this._getUnstablePropRect(up);
+          this._spawnDust(tipRect.x + tipRect.w / 2, tipRect.y + tipRect.h / 2, 14, "#94a3b8", 95);
+
+          // Safely push player clear if caught in tip zone
+          if (this._circleHitsRect(p.x, p.y, p.radius, tipRect)) {
+            if (up.dir === "right") {
+              p.x = tipRect.x + tipRect.w + p.radius + 2;
+            } else {
+              p.x = tipRect.x - p.radius - 2;
+            }
+            this._damagePlayer(8, tipRect.x + tipRect.w / 2, tipRect.y + tipRect.h / 2);
+          }
+        }
+      } else if (up.state === "tipped" && up.tipAnim > 0) {
+        up.tipAnim = Math.max(0, up.tipAnim - dt * 5);
+      }
     }
   }
 
@@ -2825,7 +3163,8 @@ class EarthquakeGame {
     let sx = 0;
     let sy = 0;
     if (this.shakeTime > 0) {
-      const m = this.shakeMagnitude * Math.min(1, this.shakeTime * 5);
+      const reduce = this.prefersReducedMotion ? 0.3 : 1;
+      const m = this.shakeMagnitude * Math.min(1, this.shakeTime * 5) * reduce;
       sx = (Math.random() * 2 - 1) * m;
       sy = (Math.random() * 2 - 1) * m;
     }
@@ -2839,7 +3178,9 @@ class EarthquakeGame {
 
     // Animated dynamic layers
     this._drawCraters(ctx);
+    this._drawFloorCracks(ctx);
     this._drawRescueZones(ctx);
+    this._drawUnstableProps(ctx);
     this._drawVents(ctx);
     this._drawDebrisTelegraphs(ctx);
     this._drawRubble(ctx);
@@ -2974,6 +3315,193 @@ class EarthquakeGame {
     }
   }
 
+  _drawFloorCracks(ctx) {
+    for (const fc of this.floorCracks) {
+      const rng = seededRandom(fc.seed);
+      const midY = fc.y + fc.h / 2;
+
+      // Helper for consistent jagged fissure path
+      const traceSeam = () => {
+        ctx.beginPath();
+        ctx.moveTo(fc.x + 3, midY + (rng() - 0.5) * 4);
+        const steps = 6;
+        for (let i = 1; i < steps; i++) {
+          const px = fc.x + (fc.w * i) / steps;
+          const py = midY + (i % 2 === 0 ? -1 : 1) * (2.5 + rng() * 2.5);
+          ctx.lineTo(px, py);
+        }
+        ctx.lineTo(fc.x + fc.w - 3, midY + (rng() - 0.5) * 4);
+      };
+
+      if (fc.state === "idle") {
+        // Subtle dormant hairline stress crack on floor
+        ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
+        ctx.lineWidth = 1.6;
+        traceSeam();
+        ctx.stroke();
+      } else if (fc.state === "warning") {
+        const pulse = 0.5 + 0.5 * Math.sin(this.globalTime * 16);
+
+        // Amber warning perimeter around crack zone
+        ctx.fillStyle = `rgba(245, 158, 11, ${0.12 + pulse * 0.14})`;
+        ctx.fillRect(fc.x - 3, fc.y - 3, fc.w + 6, fc.h + 6);
+
+        ctx.save();
+        ctx.strokeStyle = `rgba(245, 158, 11, ${0.65 + pulse * 0.35})`;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(fc.x - 3, fc.y - 3, fc.w + 6, fc.h + 6);
+        ctx.restore();
+
+        // Glowing fracture seam
+        ctx.strokeStyle = `rgba(251, 191, 36, ${0.7 + pulse * 0.3})`;
+        ctx.lineWidth = 2.4;
+        traceSeam();
+        ctx.stroke();
+
+        // Non-hue-only warning badge + fill bar
+        const cx = fc.x + fc.w / 2;
+        ctx.fillStyle = "rgba(11, 15, 20, 0.88)";
+        ctx.fillRect(cx - 28, fc.y - 20, 56, 14);
+        ctx.fillStyle = "#fbbf24";
+        ctx.fillRect(cx - 28, fc.y - 8, 56 * fc.warnProgress, 2);
+        ctx.font = "700 8px 'IBM Plex Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("! CRACK", cx, fc.y - 14);
+      } else if (fc.state === "open") {
+        // Solid dangerous floor fissure with broken concrete rim
+        ctx.fillStyle = "#06080c";
+        ctx.fillRect(fc.x, fc.y, fc.w, fc.h);
+
+        // Exposed jagged rim edges
+        ctx.strokeStyle = "#475569";
+        ctx.lineWidth = 2.2;
+        ctx.strokeRect(fc.x, fc.y, fc.w, fc.h);
+
+        // Subtle inner danger highlight so player reads it as impassable
+        ctx.strokeStyle = "rgba(239, 68, 68, 0.65)";
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(fc.x - 2, fc.y - 2, fc.w + 4, fc.h + 4);
+
+        // Deep jagged fault line inside dark gap
+        ctx.strokeStyle = "#1e293b";
+        ctx.lineWidth = 2.6;
+        traceSeam();
+        ctx.stroke();
+
+        // Small warning label
+        const cx = fc.x + fc.w / 2;
+        ctx.fillStyle = "rgba(127, 29, 29, 0.82)";
+        ctx.fillRect(cx - 24, fc.y - 16, 48, 12);
+        ctx.fillStyle = "#fecaca";
+        ctx.font = "700 7.5px 'IBM Plex Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("BLOCKED", cx, fc.y - 10);
+      }
+    }
+  }
+
+  _drawUnstableProps(ctx) {
+    for (const up of this.unstableProps) {
+      if (up.state === "warning") {
+        const pulse = 0.5 + 0.5 * Math.sin(this.globalTime * 18);
+        const prog = clamp(1 - up.warnTimer / up.warnDur, 0, 1);
+
+        // Dashed amber danger zone showing exact landing footprint
+        ctx.fillStyle = `rgba(245, 158, 11, ${0.1 + pulse * 0.12})`;
+        ctx.fillRect(up.tipX, up.tipY, up.tipW, up.tipH);
+
+        ctx.save();
+        ctx.strokeStyle = `rgba(245, 158, 11, ${0.65 + pulse * 0.35})`;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([7, 4]);
+        ctx.strokeRect(up.tipX, up.tipY, up.tipW, up.tipH);
+        ctx.restore();
+
+        // Directional arrow indicating tip direction
+        const arrowMidY = up.tipY + up.tipH / 2;
+        const arrowX = up.dir === "right" ? up.baseX + up.baseW + 10 : up.baseX - 10;
+        const sign = up.dir === "right" ? 1 : -1;
+        ctx.strokeStyle = "#fbbf24";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(arrowX - sign * 5, arrowMidY - 7);
+        ctx.lineTo(arrowX + sign * 4, arrowMidY);
+        ctx.lineTo(arrowX - sign * 5, arrowMidY + 7);
+        ctx.stroke();
+
+        // Wobbling cabinet body
+        const wobX = Math.sin(up.wobblePhase) * 3.0;
+        const wobY = Math.cos(up.wobblePhase * 0.7) * 0.9;
+        this._drawFurniturePiece(ctx, {
+          x: up.baseX + wobX,
+          y: up.baseY + wobY,
+          w: up.baseW,
+          h: up.baseH,
+          type: up.type,
+        });
+
+        // Amber warning outline + badge + countdown bar
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(up.baseX + wobX - 1, up.baseY + wobY - 1, up.baseW + 2, up.baseH + 2);
+
+        const cx = up.baseX + up.baseW / 2;
+        ctx.fillStyle = "rgba(11, 15, 20, 0.9)";
+        ctx.fillRect(cx - 34, up.baseY - 22, 68, 15);
+        ctx.fillStyle = "#f59e0b";
+        ctx.fillRect(cx - 34, up.baseY - 9, 68 * prog, 2);
+        ctx.font = "700 8px 'IBM Plex Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("! UNSTABLE", cx, up.baseY - 15);
+      } else if (up.state === "tipped") {
+        // Tipped furniture resting solidly in its new footprint
+        ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+        ctx.fillRect(up.tipX + 4, up.tipY + 5, up.tipW, up.tipH);
+
+        ctx.fillStyle = up.type === "filing_cabinets" ? "#334155" : "#2f3a48";
+        ctx.fillRect(up.tipX, up.tipY, up.tipW, up.tipH);
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(up.tipX, up.tipY, up.tipW, up.tipH);
+
+        // Diagonal fallen shelf/drawer detailing
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.42)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(up.tipX + 6, up.tipY + 8);
+        ctx.lineTo(up.tipX + up.tipW - 6, up.tipY + up.tipH - 8);
+        ctx.moveTo(up.tipX + up.tipW - 6, up.tipY + 8);
+        ctx.lineTo(up.tipX + 6, up.tipY + up.tipH - 8);
+        ctx.stroke();
+
+        const cx = up.tipX + up.tipW / 2;
+        ctx.fillStyle = "rgba(127, 29, 29, 0.85)";
+        ctx.fillRect(cx - 24, up.tipY - 16, 48, 12);
+        ctx.fillStyle = "#fecaca";
+        ctx.font = "700 7.5px 'IBM Plex Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("FALLEN", cx, up.tipY - 10);
+      } else {
+        // Idle unstable furniture with subtle amber caution stripe
+        this._drawFurniturePiece(ctx, {
+          x: up.baseX,
+          y: up.baseY,
+          w: up.baseW,
+          h: up.baseH,
+          type: up.type,
+        });
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.42)";
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(up.baseX, up.baseY, up.baseW, up.baseH);
+      }
+    }
+  }
+
   _drawDebrisTelegraphs(ctx) {
     for (const strike of this.debrisStrikes) {
       const progress = clamp(1 - strike.timer / strike.duration, 0, 1);
@@ -2986,7 +3514,7 @@ class EarthquakeGame {
       ctx.save();
       ctx.strokeStyle = "#ef4444";
       ctx.lineWidth = 2.2;
-      ctx.setLineDash([9, 6]);
+      ctx.setLineDash([8, 5]);
       ctx.beginPath();
       ctx.arc(strike.x, strike.y, strike.radius, 0, Math.PI * 2);
       ctx.stroke();
@@ -2997,6 +3525,13 @@ class EarthquakeGame {
       ctx.beginPath();
       ctx.arc(strike.x, strike.y, Math.max(4, strike.radius * (1 - progress)), 0, Math.PI * 2);
       ctx.stroke();
+
+      // Clear non-hue-only falling debris warning icon
+      ctx.fillStyle = "#fef3c7";
+      ctx.font = "800 11px 'IBM Plex Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("!", strike.x, strike.y);
     }
   }
 
