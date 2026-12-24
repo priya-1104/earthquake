@@ -46,23 +46,25 @@ const SECTOR_CONFIGS = [
     drainRate: 0.25, // Low-hazard calm training pace
   },
   {
-    name: "Floor 2",
-    layoutKey: "main",
+    name: "Level 2 · Collapsed Wing",
+    layoutKey: "level2",
     survivorsTotal: 7,
     trappedCount: 3,
-    extraRubble: 2,
+    extraRubble: 0, // Level 2 places crafted largeRubble choke-point obstacles directly
     quakesEnabled: true,
+    quakeFirstDelay: 10.5,
     quakeInterval: 15,
     quakeWarningDuration: 2.0,
     quakeDuration: 3.2,
     quakeSpawnInterval: 0.92,
     quakeShakeStrength: 3.8,
-    debrisRadius: 48,
+    debrisRadius: 46,
     debrisWindup: 1.7,
-    debrisDamage: 20,
-    debrisDropsRubble: false,
+    debrisDamage: 18,
+    debrisDropsRubble: true,
+    maxQuakeRubble: 5,
     ventCount: 3,
-    drainRate: 1.85,
+    drainRate: 1.4,
   },
   {
     name: "Floor 3",
@@ -215,6 +217,225 @@ const TRAINING_LAYOUT = {
     },
   ],
   fixedSpawns: true,
+};
+
+// LEVEL 2: Challenging heavily earthquake-damaged wing with broken floors, damaged walls,
+// large clearable debris, narrow pathways, and 3 tactical rescue locations.
+const LEVEL2_LAYOUT = {
+  isTraining: false,
+  isLevel2: true,
+  rescueZones: [
+    {
+      id: "west_evac",
+      label: "WEST EVAC",
+      sublabel: "SIDE STAGING",
+      x: 90,
+      y: 558,
+      w: 150,
+      h: 90,
+      cx: 165,
+      cy: 603,
+    },
+    {
+      id: "exit",
+      label: "EXIT ZONE",
+      sublabel: "PRIMARY EVAC",
+      x: 556,
+      y: 554,
+      w: 168,
+      h: 98,
+      cx: 640,
+      cy: 603,
+    },
+    {
+      id: "triage",
+      label: "TRIAGE BAY",
+      sublabel: "MEDICAL STAGING",
+      x: 1038,
+      y: 558,
+      w: 150,
+      h: 90,
+      cx: 1113,
+      cy: 603,
+    },
+  ],
+  rooms: [
+    { name: "SERVER VAULT", x: 70, y: 92, w: 312, h: 196, style: "hazard_deck", labelX: 84, labelY: 104 },
+    { name: "COLLAPSED ATRIUM", x: 394, y: 92, w: 492, h: 208, style: "concrete_damaged", labelX: 410, labelY: 104 },
+    { name: "ARCHIVE ANNEX", x: 898, y: 92, w: 312, h: 196, style: "ceramic", labelX: 914, labelY: 104 },
+    { name: "WEST STAIRWELL", x: 70, y: 300, w: 246, h: 148, style: "industrial", labelX: 84, labelY: 312 },
+    { name: "CENTRAL CONCOURSE", x: 328, y: 300, w: 624, h: 148, style: "terrazzo", labelX: 344, labelY: 312 },
+    { name: "GENERATOR BAY", x: 964, y: 300, w: 246, h: 148, style: "hazard_deck", labelX: 980, labelY: 312 },
+    { name: "WEST EVAC BAY", x: 70, y: 460, w: 320, h: 206, style: "industrial", labelX: 84, labelY: 472 },
+    { name: "EXIT LOBBY", x: 402, y: 460, w: 476, h: 206, style: "concrete_damaged", labelX: 418, labelY: 472 },
+    { name: "TRIAGE BAY", x: 890, y: 460, w: 320, h: 206, style: "clinical", labelX: 906, labelY: 472 },
+  ],
+  walls: [
+    // Exterior perimeter shell
+    { x: 56, y: 78, w: 1168, h: 14, damaged: true },
+    { x: 56, y: 666, w: 530, h: 14 },
+    { x: 694, y: 666, w: 530, h: 14 },
+    { x: 56, y: 78, w: 14, h: 602, damaged: true },
+    { x: 1210, y: 78, w: 14, h: 602, damaged: true },
+
+    // North divider wall (y: 288..300) with narrow damaged breach doorways
+    { x: 70, y: 288, w: 134, h: 12, damaged: true },
+    { x: 268, y: 288, w: 154, h: 12, damaged: true },
+    { x: 486, y: 288, w: 122, h: 12, damaged: true },
+    { x: 672, y: 288, w: 134, h: 12, damaged: true },
+    { x: 870, y: 288, w: 128, h: 12, damaged: true },
+    { x: 1062, y: 288, w: 148, h: 12, damaged: true },
+
+    // North vertical dividers (breach doors y: 172..234)
+    { x: 382, y: 92, w: 12, h: 80, damaged: true },
+    { x: 382, y: 234, w: 12, h: 54, damaged: true },
+    { x: 886, y: 92, w: 12, h: 80, damaged: true },
+    { x: 886, y: 234, w: 12, h: 54, damaged: true },
+
+    // Mid-wing vertical choke walls (narrow doors y: 348..410)
+    { x: 316, y: 300, w: 12, h: 48, damaged: true },
+    { x: 316, y: 410, w: 12, h: 38, damaged: true },
+    { x: 952, y: 300, w: 12, h: 48, damaged: true },
+    { x: 952, y: 410, w: 12, h: 38, damaged: true },
+
+    // Interior damaged shear pillars creating zig-zag narrow pathways in Central Concourse
+    { x: 468, y: 300, w: 16, h: 74, damaged: true },
+    { x: 796, y: 374, w: 16, h: 74, damaged: true },
+
+    // South corridor wall (y: 448..460) — narrow wing doors + main lobby entry
+    { x: 70, y: 448, w: 134, h: 12, damaged: true },
+    { x: 272, y: 448, w: 310, h: 12, damaged: true },
+    { x: 698, y: 448, w: 320, h: 12, damaged: true },
+    { x: 1086, y: 448, w: 124, h: 12, damaged: true },
+
+    // South vertical dividers (side breach doors y: 534..600)
+    { x: 390, y: 460, w: 12, h: 74, damaged: true },
+    { x: 390, y: 600, w: 12, h: 66 },
+    { x: 878, y: 460, w: 12, h: 74 },
+    { x: 878, y: 600, w: 12, h: 66, damaged: true },
+  ],
+  furniture: [
+    // Server Vault
+    { x: 204, y: 112, w: 118, h: 32, type: "breaker" },
+    { x: 256, y: 214, w: 88, h: 30, type: "metal_shelf" },
+
+    // Collapsed Atrium north wall accents
+    { x: 586, y: 104, w: 108, h: 30, type: "reception" },
+
+    // Archive Annex
+    { x: 924, y: 106, w: 132, h: 30, type: "filing_cabinets" },
+    { x: 942, y: 214, w: 88, h: 30, type: "bookshelf" },
+
+    // Generator Bay
+    { x: 1106, y: 312, w: 92, h: 42, type: "boiler" },
+
+    // West Evac Bay
+    { x: 82, y: 472, w: 72, h: 28, type: "metal_shelf" },
+
+    // Exit Lobby
+    { x: 430, y: 482, w: 96, h: 30, type: "reception" },
+    { x: 756, y: 482, w: 92, h: 30, type: "desk" },
+
+    // Triage Bay
+    { x: 916, y: 476, w: 82, h: 32, type: "stretcher" },
+    { x: 1164, y: 476, w: 34, h: 72, type: "med_cabinet" },
+  ],
+  // Permanent collapsed floor pits (solid impassable hazards with exposed rebar)
+  brokenFloors: [
+    { id: "bf1", x: 446, y: 158, w: 124, h: 64, label: "BROKEN FLOOR", seed: 101 },
+    { id: "bf2", x: 694, y: 154, w: 124, h: 68, label: "COLLAPSED PIT", seed: 202 },
+    { id: "bf3", x: 568, y: 360, w: 144, h: 30, label: "FLOOR BREACH", seed: 303 },
+  ],
+  // Crafted large solid clearable debris chunks creating tactical tension
+  largeRubble: [
+    { id: 810, x: 428, y: 410, radius: 22, hp: 105, seed: 411, isLarge: true },
+    { id: 811, x: 852, y: 342, radius: 22, hp: 105, seed: 522, isLarge: true },
+    { id: 812, x: 322, y: 506, radius: 21, hp: 95, seed: 633, isLarge: true },
+  ],
+  // Dynamic warning cracks in side corridors
+  floorCracks: [
+    { id: "l2_fc1", x: 112, y: 368, w: 88, h: 16, cycle: 13.5, warnDur: 2.4, openDur: 4.5, offset: 3.5 },
+    { id: "l2_fc2", x: 1080, y: 392, w: 88, h: 16, cycle: 13.5, warnDur: 2.4, openDur: 4.5, offset: 8.5 },
+  ],
+  // Dynamic unstable tall racks in upper rooms
+  unstableProps: [
+    {
+      id: "l2_up1",
+      type: "filing_cabinets",
+      baseX: 84,
+      baseY: 164,
+      baseW: 34,
+      baseH: 66,
+      tipX: 120,
+      tipY: 164,
+      tipW: 48,
+      tipH: 66,
+      dir: "right",
+      warnDur: 2.3,
+      triggerTimer: 11.5,
+    },
+    {
+      id: "l2_up2",
+      type: "metal_shelf",
+      baseX: 1162,
+      baseY: 164,
+      baseW: 34,
+      baseH: 66,
+      tipX: 1112,
+      tipY: 164,
+      tipW: 48,
+      tipH: 66,
+      dir: "left",
+      warnDur: 2.3,
+      triggerTimer: 16.5,
+    },
+  ],
+  signs: [
+    { x: 640, y: 664, text: "EXIT", color: "#10b981", dir: "down" },
+    { x: 238, y: 454, text: "EVAC", color: "#10b981", dir: "down" },
+    { x: 1052, y: 454, text: "TRIAGE", color: "#10b981", dir: "down" },
+    { x: 640, y: 454, text: "EXIT", color: "#10b981", dir: "down" },
+    { x: 396, y: 516, text: "WEST", color: "#10b981", dir: "left" },
+    { x: 884, y: 516, text: "MED", color: "#10b981", dir: "right" },
+    { x: 640, y: 294, text: "BREACH", color: "#f59e0b", dir: "down" },
+    { x: 236, y: 294, text: "VAULT", color: "#f59e0b", dir: "none" },
+    { x: 1030, y: 294, text: "ANNEX", color: "#f59e0b", dir: "none" },
+  ],
+  lights: [
+    { x: 226, y: 190, r: 155, color: "245,158,11", phase: 0.7, flicker: true },
+    { x: 640, y: 196, r: 190, color: "239,68,68", phase: 1.3, flicker: true },
+    { x: 1050, y: 190, r: 155, color: "245,158,11", phase: 2.9, flicker: true },
+    { x: 192, y: 374, r: 145, color: "239,68,68", phase: 2.1, flicker: true },
+    { x: 640, y: 374, r: 195, color: "245,158,11", phase: 0.5, flicker: true },
+    { x: 1084, y: 374, r: 145, color: "245,158,11", phase: 3.7, flicker: true },
+    { x: 165, y: 600, r: 150, color: "16,185,129", phase: 0.9, flicker: false },
+    { x: 640, y: 600, r: 175, color: "16,185,129", phase: 0.2, flicker: false },
+    { x: 1113, y: 600, r: 150, color: "16,185,129", phase: 2.4, flicker: false },
+  ],
+  spawnPoints: [
+    { x: 214, y: 248 }, // Server Vault lower aisle
+    { x: 632, y: 204 }, // Collapsed Atrium center bridge
+    { x: 508, y: 122 }, // Collapsed Atrium north ledge
+    { x: 760, y: 254 }, // Collapsed Atrium south ledge
+    { x: 1056, y: 246 }, // Archive Annex lower-mid
+    { x: 1086, y: 154 }, // Archive Annex upper aisle
+    { x: 256, y: 368 }, // West Stairwell Hall
+    { x: 640, y: 328 }, // Central Concourse north narrow lane
+    { x: 640, y: 418 }, // Central Concourse south narrow lane
+    { x: 1044, y: 344 }, // Generator Bay
+    { x: 1094, y: 508 }, // East Triage entry
+  ],
+  ventPoints: [
+    { x: 224, y: 416, cycle: 7.4, offset: 1.4 },
+    { x: 1022, y: 392, cycle: 7.8, offset: 3.6 },
+    { x: 382, y: 344, cycle: 7.0, offset: 5.0 },
+  ],
+  medkitPoints: [
+    { x: 966, y: 616 },
+    { x: 478, y: 610 },
+    { x: 632, y: 248 },
+  ],
+  fixedSpawns: false,
 };
 
 // Two clearly marked rescue zones inside the building interior
@@ -695,6 +916,7 @@ class EarthquakeGame {
     this.survivors = [];
     this.rubble = [];
     this.debrisStrikes = [];
+    this.brokenFloors = [];
     this.floorCracks = [];
     this.unstableProps = [];
     this.vents = [];
@@ -1086,6 +1308,7 @@ class EarthquakeGame {
     this.survivors = [];
     this.rubble = [];
     this.debrisStrikes = [];
+    this.brokenFloors = [];
     this.floorCracks = [];
     this.unstableProps = [];
     this.craters = [];
@@ -1096,8 +1319,11 @@ class EarthquakeGame {
     this.activeLayout =
       cfg.layoutKey === "training"
         ? TRAINING_LAYOUT
+        : cfg.layoutKey === "level2"
+        ? LEVEL2_LAYOUT
         : {
             isTraining: false,
+            isLevel2: false,
             rescueZones: RESCUE_ZONES,
             rooms: ROOMS,
             walls: WALL_RECTS,
@@ -1105,8 +1331,12 @@ class EarthquakeGame {
             signs: EMERGENCY_SIGNS,
             lights: LIGHT_FIXTURES,
             spawnPoints: SURVIVOR_SPAWN_POINTS,
+            brokenFloors: [],
+            largeRubble: [],
             floorCracks: [],
             unstableProps: [],
+            ventPoints: VENT_POINTS,
+            medkitPoints: MEDKIT_POINTS,
             fixedSpawns: false,
           };
 
@@ -1197,7 +1427,32 @@ class EarthquakeGame {
       );
     }
 
-    this.vents = VENT_POINTS.slice(0, cfg.ventCount).map((vp, idx) => ({
+    // Crafted large solid debris piles on Level 2 (clearable for bonus points, partial choke points)
+    for (const lr of this.activeLayout.largeRubble || []) {
+      this.rubble.push({
+        id: lr.id,
+        x: lr.x,
+        y: lr.y,
+        radius: lr.radius,
+        hp: lr.hp,
+        maxHp: lr.hp,
+        seed: lr.seed,
+        hitFlash: 0,
+        hasSurvivor: false,
+        isLarge: true,
+      });
+    }
+
+    if (this.activeLayout.isLevel2) {
+      this._showMessage(
+        "Collapsed Wing: Navigate broken floors & narrow paths — 3 rescue bays active!",
+        "signal",
+        4.6
+      );
+    }
+
+    const ventPts = this.activeLayout.ventPoints || VENT_POINTS;
+    this.vents = ventPts.slice(0, cfg.ventCount).map((vp, idx) => ({
       x: vp.x,
       y: vp.y,
       radius: 40,
@@ -1206,6 +1461,8 @@ class EarthquakeGame {
       state: "idle",
       id: idx,
     }));
+
+    this.brokenFloors = (this.activeLayout.brokenFloors || []).map((bf) => ({ ...bf }));
 
     this.floorCracks = (this.activeLayout.floorCracks || []).map((fc) => ({
       ...fc,
@@ -1225,7 +1482,8 @@ class EarthquakeGame {
       wobblePhase: Math.random() * Math.PI * 2,
     }));
 
-    this.medkits.push({ x: MEDKIT_POINTS[0].x, y: MEDKIT_POINTS[0].y, radius: 13, pulse: 0 });
+    const medkitPts = this.activeLayout.medkitPoints || MEDKIT_POINTS;
+    this.medkits.push({ x: medkitPts[0].x, y: medkitPts[0].y, radius: 13, pulse: 0 });
     this.medkitSpawnTimer = 18;
 
     this.quakeCooldown =
@@ -1289,9 +1547,11 @@ class EarthquakeGame {
       this._drawRoomFloor(ctx, room, rng);
     }
 
-    // 4. Scattered interior earthquake damage or gentle training room cracks & fallen objects
+    // 4. Scattered interior earthquake damage tailored per floor
     if (this.activeLayout.isTraining) {
       this._drawTrainingDetails(ctx, rng);
+    } else if (this.activeLayout.isLevel2) {
+      this._drawLevel2Details(ctx, rng);
     } else {
       this._drawInteriorDamageDetails(ctx, rng);
       this._drawCorridorGuidanceStrips(ctx);
@@ -1601,6 +1861,53 @@ class EarthquakeGame {
         ctx.lineTo(room.x + room.w, y);
         ctx.stroke();
       }
+    } else if (room.style === "concrete_damaged") {
+      // Raw bruised structural concrete slabs (Level 2 Collapsed Wing)
+      ctx.fillStyle = "#1d2026";
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      const slab = 44;
+      for (let y = room.y; y < room.y + room.h; y += slab) {
+        for (let x = room.x; x < room.x + room.w; x += slab) {
+          const alt = ((Math.floor(x / slab) + Math.floor(y / slab)) & 1) === 0;
+          ctx.fillStyle = alt ? "#1f232b" : "#252932";
+          ctx.fillRect(x, y, slab - 1, slab - 1);
+        }
+      }
+      // Subtle mineral & mortar dust speckles
+      for (let i = 0; i < 140; i++) {
+        ctx.fillStyle = i % 3 === 0 ? "rgba(180, 140, 100, 0.08)" : "rgba(148, 163, 184, 0.07)";
+        ctx.fillRect(room.x + rng() * room.w, room.y + rng() * room.h, 2 + (i % 2), 2);
+      }
+      // Faint warm rust water stain near corners
+      ctx.fillStyle = "rgba(120, 53, 15, 0.12)";
+      ctx.beginPath();
+      ctx.ellipse(room.x + room.w * 0.25, room.y + room.h * 0.72, 54, 24, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (room.style === "hazard_deck") {
+      // Dark industrial steel deck with worn amber safety edge trim
+      ctx.fillStyle = "#181d22";
+      ctx.fillRect(room.x, room.y, room.w, room.h);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.07)";
+      ctx.lineWidth = 1;
+      for (let x = room.x; x <= room.x + room.w; x += 30) {
+        ctx.beginPath();
+        ctx.moveTo(x, room.y);
+        ctx.lineTo(x, room.y + room.h);
+        ctx.stroke();
+      }
+      for (let y = room.y; y <= room.y + room.h; y += 30) {
+        ctx.beginPath();
+        ctx.moveTo(room.x, y);
+        ctx.lineTo(room.x + room.w, y);
+        ctx.stroke();
+      }
+      // Worn amber safety border inside deck
+      ctx.save();
+      ctx.strokeStyle = "rgba(245, 158, 11, 0.22)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 10]);
+      ctx.strokeRect(room.x + 8, room.y + 8, room.w - 16, room.h - 16);
+      ctx.restore();
     }
 
     // Inner ambient occlusion shadow right inside wall edges
@@ -1611,6 +1918,138 @@ class EarthquakeGame {
     ctx.fillRect(room.x, room.y, room.w, 16);
 
     ctx.restore();
+  }
+
+  _drawLevel2Details(ctx, rng) {
+    // 1. Heavy structural floor fractures radiating from collapsed wing
+    ctx.strokeStyle = "rgba(5, 7, 10, 0.78)";
+    ctx.lineWidth = 2.2;
+    [
+      { x: 185, y: 204 },
+      { x: 430, y: 186 },
+      { x: 640, y: 244 },
+      { x: 840, y: 190 },
+      { x: 1020, y: 196 },
+      { x: 170, y: 344 },
+      { x: 420, y: 356 },
+      { x: 862, y: 404 },
+      { x: 1110, y: 416 },
+      { x: 266, y: 540 },
+      { x: 520, y: 518 },
+      { x: 760, y: 536 },
+    ].forEach((o) => {
+      let cx = o.x;
+      let cy = o.y;
+      let ang = rng() * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let s = 0; s < 5; s++) {
+        ang += (rng() - 0.5) * 1.15;
+        cx += Math.cos(ang) * (14 + rng() * 22);
+        cy += Math.sin(ang) * (14 + rng() * 22);
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    });
+
+    // 2. Fallen twisted ceiling beams (non-blocking flat floor visuals)
+    const drawBeam = (x, y, len, angle) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.fillStyle = "rgba(0,0,0,0.34)";
+      ctx.fillRect(-len / 2 + 3, -3, len, 10);
+      ctx.fillStyle = "#3f3834";
+      ctx.fillRect(-len / 2, -5, len, 10);
+      ctx.strokeStyle = "#78350f";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-len / 2, -5, len, 10);
+      ctx.restore();
+    };
+    drawBeam(508, 252, 74, 0.24);
+    drawBeam(782, 248, 66, -0.32);
+    drawBeam(368, 412, 58, 0.44);
+    drawBeam(1018, 260, 62, -0.18);
+
+    // 3. Fallen mortar dust drifts & shattered glass near damaged exterior walls
+    [
+      { x: 468, y: 374, r: 34 },
+      { x: 796, y: 374, r: 34 },
+      { x: 640, y: 294, r: 38 },
+      { x: 388, y: 204, r: 30 },
+      { x: 892, y: 204, r: 30 },
+      { x: 396, y: 566, r: 28 },
+      { x: 884, y: 566, r: 28 },
+    ].forEach((d) => {
+      const grad = ctx.createRadialGradient(d.x, d.y, 4, d.x, d.y, d.r);
+      grad.addColorStop(0, "rgba(148, 163, 184, 0.2)");
+      grad.addColorStop(1, "rgba(148, 163, 184, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // 4. Scattered architectural papers & broken tile shards
+    [
+      { x: 180, y: 238, n: 6 },
+      { x: 626, y: 244, n: 6 },
+      { x: 1020, y: 170, n: 7 },
+      { x: 520, y: 530, n: 5 },
+    ].forEach((c) => {
+      for (let i = 0; i < c.n; i++) {
+        ctx.save();
+        ctx.translate(c.x + (rng() - 0.5) * 62, c.y + (rng() - 0.5) * 44);
+        ctx.rotate(rng() * Math.PI);
+        ctx.fillStyle = i % 2 === 0 ? "rgba(203, 213, 225, 0.42)" : "rgba(100, 116, 139, 0.45)";
+        ctx.fillRect(-4, -5, 8, 10);
+        ctx.restore();
+      }
+    });
+
+    // 5. Caution tape framing narrow pathways & collapsed atrium zone
+    ctx.save();
+    ctx.strokeStyle = "rgba(245, 158, 11, 0.5)";
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.moveTo(426, 286);
+    ctx.lineTo(486, 286);
+    ctx.moveTo(608, 286);
+    ctx.lineTo(672, 286);
+    ctx.moveTo(806, 286);
+    ctx.lineTo(868, 286);
+    ctx.stroke();
+    ctx.restore();
+
+    // 6. Quiet floor directional arrows toward all 3 rescue zones
+    const drawEvacChevron = (x, y, dir) => {
+      ctx.save();
+      ctx.translate(x, y);
+      if (dir === "left") ctx.rotate(Math.PI);
+      else if (dir === "down") ctx.rotate(Math.PI / 2);
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.32)";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-6, -8);
+      ctx.lineTo(4, 0);
+      ctx.lineTo(-6, 8);
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawEvacChevron(238, 496, "down");
+    drawEvacChevron(640, 496, "down");
+    drawEvacChevron(1052, 496, "down");
+    drawEvacChevron(436, 566, "left");
+    drawEvacChevron(844, 566, "right");
+
+    // Subtle floor stencil label for narrow breach routing
+    ctx.fillStyle = "rgba(245, 158, 11, 0.36)";
+    ctx.font = "700 9px 'IBM Plex Mono', monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("NARROW LANE", 640, 326);
+    ctx.fillText("NARROW LANE", 640, 422);
   }
 
   _drawInteriorDamageDetails(ctx, rng) {
@@ -1988,20 +2427,65 @@ class EarthquakeGame {
   _drawWalls(ctx, rng) {
     for (const w of this.activeLayout.walls) {
       // Dark architectural structural cutaway core
-      ctx.fillStyle = "#0d1218";
+      ctx.fillStyle = w.damaged ? "#121010" : "#0d1218";
       ctx.fillRect(w.x, w.y, w.w, w.h);
 
-      // Subtle concrete top face highlight
-      ctx.fillStyle = "#2b3544";
+      // Subtle concrete top face highlight (warmer weathered concrete on damaged walls)
+      ctx.fillStyle = w.damaged ? "#322e2d" : "#2b3544";
       ctx.fillRect(w.x + 1.5, w.y + 1.5, Math.max(0, w.w - 3), Math.max(0, w.h - 3));
 
       // Crisp structural wall outline
-      ctx.strokeStyle = "#475569";
+      ctx.strokeStyle = w.damaged ? "#645a56" : "#475569";
       ctx.lineWidth = 1;
       ctx.strokeRect(w.x + 0.5, w.y + 0.5, w.w - 1, w.h - 1);
 
-      // Occasional earthquake fissures across structural wall tops
-      if (w.w > 90 || w.h > 90) {
+      // Damaged wall details: spalled notches, diagonal stress fractures & exposed rusty rebar
+      if (w.damaged) {
+        const horiz = w.w >= w.h;
+        const len = horiz ? w.w : w.h;
+        const notches = Math.max(1, Math.floor(len / 72));
+        for (let i = 0; i < notches; i++) {
+          const t = (i + 0.3 + rng() * 0.4) / notches;
+          if (horiz) {
+            const nx = w.x + len * t;
+            ctx.fillStyle = "#090b0f";
+            ctx.fillRect(nx - 5, w.y + (i % 2 === 0 ? 0 : w.h - 4), 10, 4);
+            // Diagonal crack across wall top
+            ctx.strokeStyle = "#090b0f";
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(nx - 4, w.y + 1);
+            ctx.lineTo(nx + 1, w.y + w.h / 2);
+            ctx.lineTo(nx + 5, w.y + w.h - 1);
+            ctx.stroke();
+            // Exposed rusty rebar rod
+            ctx.strokeStyle = "#9a3412";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(nx - 6, w.y + w.h / 2);
+            ctx.lineTo(nx + 6, w.y + w.h / 2 + (i % 2 === 0 ? 1 : -1));
+            ctx.stroke();
+          } else {
+            const ny = w.y + len * t;
+            ctx.fillStyle = "#090b0f";
+            ctx.fillRect(w.x + (i % 2 === 0 ? 0 : w.w - 4), ny - 5, 4, 10);
+            ctx.strokeStyle = "#090b0f";
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(w.x + 1, ny - 4);
+            ctx.lineTo(w.x + w.w / 2, ny + 1);
+            ctx.lineTo(w.x + w.w - 1, ny + 5);
+            ctx.stroke();
+            ctx.strokeStyle = "#9a3412";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(w.x + w.w / 2, ny - 6);
+            ctx.lineTo(w.x + w.w / 2 + (i % 2 === 0 ? 1 : -1), ny + 6);
+            ctx.stroke();
+          }
+        }
+      } else if (w.w > 90 || w.h > 90) {
+        // Occasional light earthquake fissures across undamaged walls
         const cx = w.x + w.w * (0.3 + rng() * 0.4);
         const cy = w.y + w.h * (0.3 + rng() * 0.4);
         ctx.strokeStyle = "#0b0f14";
@@ -2344,6 +2828,11 @@ class EarthquakeGame {
 
       for (const w of this.activeLayout.walls) this._pushCircleFromRect(p, w);
       for (const f of this.activeLayout.furniture) this._pushCircleFromRect(p, f);
+
+      // Permanent broken floor pits block player movement
+      for (const bf of this.brokenFloors) {
+        this._pushCircleFromRect(p, bf);
+      }
 
       // Solid active floor cracks block player movement
       for (const fc of this.floorCracks) {
@@ -2866,6 +3355,9 @@ class EarthquakeGame {
     for (const f of this.activeLayout.furniture) {
       if (this._circleHitsRect(x, y, pad, f)) return true;
     }
+    for (const bf of this.brokenFloors) {
+      if (this._circleHitsRect(x, y, pad, bf)) return true;
+    }
     return false;
   }
 
@@ -3128,7 +3620,8 @@ class EarthquakeGame {
     this.medkitSpawnTimer -= dt;
     if (this.medkitSpawnTimer <= 0 && this.medkits.length < 2) {
       this.medkitSpawnTimer = 22;
-      const pt = MEDKIT_POINTS[Math.floor(Math.random() * MEDKIT_POINTS.length)];
+      const mPts = this.activeLayout.medkitPoints || MEDKIT_POINTS;
+      const pt = mPts[Math.floor(Math.random() * mPts.length)];
       this.medkits.push({ x: pt.x, y: pt.y, radius: 13, pulse: 0 });
     }
 
@@ -3402,6 +3895,7 @@ class EarthquakeGame {
 
     // Animated dynamic layers
     this._drawCraters(ctx);
+    this._drawBrokenFloors(ctx);
     this._drawFloorCracks(ctx);
     this._drawRescueZones(ctx);
     this._drawUnstableProps(ctx);
@@ -3475,11 +3969,17 @@ class EarthquakeGame {
         ctx.fill();
       });
 
-      // Medical cross / exit icon inside zone
+      // Medical cross / evac / exit icon inside zone
       if (z.id === "triage") {
         ctx.fillStyle = "rgba(16, 185, 129, 0.55)";
         ctx.fillRect(z.cx - 4, z.cy - 22, 8, 22);
         ctx.fillRect(z.cx - 11, z.cy - 15, 22, 8);
+      } else if (z.id === "west_evac") {
+        ctx.fillStyle = "rgba(16, 185, 129, 0.62)";
+        ctx.font = "800 22px 'Barlow Condensed', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("EVAC", z.cx, z.cy - 14);
       } else {
         ctx.fillStyle = "rgba(16, 185, 129, 0.62)";
         ctx.font = "800 26px 'Barlow Condensed', sans-serif";
@@ -3536,6 +4036,64 @@ class EarthquakeGame {
         ctx.arc(v.x, v.y, v.radius, 0, Math.PI * 2);
         ctx.stroke();
       }
+    }
+  }
+
+  _drawBrokenFloors(ctx) {
+    for (const bf of this.brokenFloors) {
+      const rng = seededRandom(bf.seed || 77);
+
+      // Collapsed dark void under-floor cavity
+      ctx.fillStyle = "#040609";
+      ctx.fillRect(bf.x, bf.y, bf.w, bf.h);
+
+      // Exposed steel sub-floor beams / rebar grid inside pit
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(bf.x + 2, bf.y + 2, bf.w - 4, bf.h - 4);
+      ctx.clip();
+
+      ctx.strokeStyle = "rgba(120, 53, 15, 0.55)";
+      ctx.lineWidth = 2;
+      for (let gx = bf.x + 12; gx < bf.x + bf.w; gx += 18) {
+        ctx.beginPath();
+        ctx.moveTo(gx, bf.y);
+        ctx.lineTo(gx + (rng() - 0.5) * 6, bf.y + bf.h);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = "rgba(71, 85, 105, 0.48)";
+      ctx.lineWidth = 2.4;
+      for (let gy = bf.y + 12; gy < bf.y + bf.h; gy += 16) {
+        ctx.beginPath();
+        ctx.moveTo(bf.x, gy);
+        ctx.lineTo(bf.x + bf.w, gy + (rng() - 0.5) * 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Broken jagged concrete rim framing the collapse
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 2.6;
+      ctx.strokeRect(bf.x, bf.y, bf.w, bf.h);
+
+      // Dashed amber-red hazard perimeter so players immediately read impassable depth
+      ctx.save();
+      ctx.strokeStyle = "rgba(239, 68, 68, 0.72)";
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(bf.x - 2, bf.y - 2, bf.w + 4, bf.h + 4);
+      ctx.restore();
+
+      // Clear non-hue-only stencil label inside pit
+      const cx = bf.x + bf.w / 2;
+      const cy = bf.y + bf.h / 2;
+      ctx.fillStyle = "rgba(11, 15, 20, 0.78)";
+      ctx.fillRect(cx - 42, cy - 8, 84, 16);
+      ctx.fillStyle = "#fca5a5";
+      ctx.font = "700 8px 'IBM Plex Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(bf.label || "BROKEN FLOOR", cx, cy);
     }
   }
 
@@ -3770,24 +4328,36 @@ class EarthquakeGame {
       ctx.arc(r.x, r.y, r.radius + 8, 0, Math.PI * 2);
       ctx.fill();
 
-      // Angular concrete slabs + rebar rods
-      for (let i = 0; i < 6; i++) {
-        const ang = (i / 6) * Math.PI * 2 + rng() * 0.5;
-        const distOff = rng() * (r.radius * 0.42);
+      // Angular concrete slabs + rebar rods (heavier & denser on large debris)
+      const slabCount = r.isLarge ? 8 : 6;
+      for (let i = 0; i < slabCount; i++) {
+        const ang = (i / slabCount) * Math.PI * 2 + rng() * 0.5;
+        const distOff = rng() * (r.radius * 0.48);
         const sx = r.x + Math.cos(ang) * distOff;
         const sy = r.y + Math.sin(ang) * distOff;
-        const sw = 12 + rng() * 12;
-        const sh = 9 + rng() * 10;
+        const sw = (r.isLarge ? 14 : 12) + rng() * (r.isLarge ? 14 : 12);
+        const sh = (r.isLarge ? 11 : 9) + rng() * 10;
 
         ctx.save();
         ctx.translate(sx, sy);
         ctx.rotate(rng() * Math.PI);
-        ctx.fillStyle = r.hitFlash > 0.1 ? "#e2e8f0" : i % 2 === 0 ? "#64748b" : "#475569";
+        ctx.fillStyle = r.hitFlash > 0.1 ? "#e2e8f0" : i % 2 === 0 ? "#64748b" : "#3f3834";
         ctx.fillRect(-sw / 2, -sh / 2, sw, sh);
         ctx.strokeStyle = "#1e293b";
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.5;
         ctx.strokeRect(-sw / 2, -sh / 2, sw, sh);
         ctx.restore();
+      }
+      if (r.isLarge) {
+        // Protruding rusty rebar spikes signifying heavy structural debris
+        ctx.strokeStyle = "#b45309";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(r.x - r.radius * 0.72, r.y - 6);
+        ctx.lineTo(r.x + r.radius * 0.78, r.y + 8);
+        ctx.moveTo(r.x - 8, r.y + r.radius * 0.65);
+        ctx.lineTo(r.x + 10, r.y - r.radius * 0.72);
+        ctx.stroke();
       }
 
       if (r.hasSurvivor) {
