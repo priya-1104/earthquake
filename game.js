@@ -628,6 +628,15 @@ class EarthquakeGame {
     this.messageKind = ""; // "" | "signal" | "success"
     this.messageTimer = 0;
 
+    // Interactive Level 1 tutorial state
+    this.tutorialActive = false;
+    this.tutorialStep = 0; // 0 move | 1 signal | 2 approach | 3 locate | 4 complete
+    this.tutorialFlashTimer = 0;
+    this.tutorialDoneTimer = 0;
+    this.tutorialSpawnX = 640;
+    this.tutorialSpawnY = 602;
+    this.tutorialDistanceMoved = 0;
+
     // Input state
     this.heldKeys = new Set();
     this.justPressed = new Set();
@@ -723,6 +732,12 @@ class EarthquakeGame {
     this.elActionHint = document.getElementById("action-hint");
     this.elActionHintText = document.getElementById("action-hint-text");
     this.elTitleBest = document.getElementById("title-best-score");
+    this.elTutorialCard = document.getElementById("tutorial-card");
+    this.elTutorialStepLabel = document.getElementById("tutorial-step-label");
+    this.elTutorialTitle = document.getElementById("tutorial-title");
+    this.elTutorialDesc = document.getElementById("tutorial-desc");
+    this.elTutorialKey = document.getElementById("tutorial-key");
+    this.elTutorialProgress = document.getElementById("tutorial-progress");
 
     this.elSectorTitle = document.getElementById("sector-title");
     this.elSectorLocated = document.getElementById("sector-located");
@@ -918,6 +933,16 @@ class EarthquakeGame {
     this.detectTarget = null;
     this.detectPingTimer = 0;
     this.player = this._createPlayer();
+
+    // Activate interactive step-by-step tutorial exclusively on Level 1 Training Room
+    this.tutorialActive = index === 0;
+    this.tutorialStep = 0;
+    this.tutorialFlashTimer = 0;
+    this.tutorialDoneTimer = 0;
+    this.tutorialSpawnX = this.player.x;
+    this.tutorialSpawnY = this.player.y;
+    this.tutorialDistanceMoved = 0;
+    this._syncTutorialUI();
     this.shakeTime = 0;
     this.hitstopTimer = 0;
     this.flashAlpha = 0;
@@ -1900,9 +1925,144 @@ class EarthquakeGame {
     this._updateMedkits(dt);
     this._updateParticles(dt);
     this._updateFloatTexts(dt);
+    this._updateTutorial(dt);
 
     this._checkOutcome();
     this._syncHUD();
+  }
+
+  _updateTutorial(dt) {
+    if (!this.tutorialActive || !this.elTutorialCard) {
+      if (this.elTutorialCard) this.elTutorialCard.hidden = true;
+      return;
+    }
+
+    // Wait briefly during emerald checkmark flash before advancing or hiding
+    if (this.tutorialFlashTimer > 0) {
+      this.tutorialFlashTimer -= dt;
+      if (this.tutorialFlashTimer <= 0) {
+        if (this.tutorialStep < 4) {
+          this.elTutorialCard.classList.remove("is-complete", "is-fading");
+          this._syncTutorialUI();
+        } else {
+          this.tutorialDoneTimer = 1.9;
+          this.elTutorialCard.classList.remove("is-fading");
+          this._syncTutorialUI();
+        }
+      }
+      return;
+    }
+
+    // After completing all 4 actions, fade out and disappear completely
+    if (this.tutorialStep >= 4) {
+      this.tutorialDoneTimer -= dt;
+      if (this.tutorialDoneTimer < 0.35) {
+        this.elTutorialCard.classList.add("is-fading");
+      }
+      if (this.tutorialDoneTimer <= 0) {
+        this.tutorialActive = false;
+        this.elTutorialCard.hidden = true;
+      }
+      return;
+    }
+
+    const p = this.player;
+    this.tutorialDistanceMoved = Math.max(
+      this.tutorialDistanceMoved,
+      dist(p.x, p.y, this.tutorialSpawnX, this.tutorialSpawnY)
+    );
+
+    const hasNearbyHidden = this.survivors.some(
+      (s) => s.state === "waiting" && !s.located && dist(p.x, p.y, s.x, s.y) < 82
+    );
+
+    let completed = false;
+    if (this.tutorialStep === 0 && this.tutorialDistanceMoved >= 65) {
+      completed = true;
+    } else if (this.tutorialStep === 1 && this.detectStrength >= 1) {
+      completed = true;
+    } else if (this.tutorialStep === 2 && hasNearbyHidden) {
+      completed = true;
+    } else if (this.tutorialStep === 3 && this.sectorLocated >= 1) {
+      completed = true;
+    }
+
+    if (completed) {
+      this.tutorialStep += 1;
+      this.tutorialFlashTimer = 0.5;
+      this.elTutorialCard.classList.add("is-complete");
+      this.elTutorialKey.textContent = "DONE";
+      if (this.elTutorialProgress) {
+        this.elTutorialProgress.querySelectorAll(".tut-seg").forEach((seg, idx) => {
+          seg.className = "tut-seg";
+          if (idx < this.tutorialStep) seg.classList.add("is-done");
+          else if (idx === this.tutorialStep) seg.classList.add("is-active");
+        });
+      }
+      if (this.tutorialStep <= 3) {
+        this.sound.playTone(698.46, 0.08, "triangle", 0.06, 880);
+      } else {
+        this._syncTutorialUI();
+      }
+    }
+  }
+
+  _syncTutorialUI() {
+    if (!this.elTutorialCard) return;
+    if (!this.tutorialActive) {
+      this.elTutorialCard.hidden = true;
+      return;
+    }
+
+    this.elTutorialCard.hidden = false;
+    const steps = [
+      {
+        label: "Training · Step 1 of 4",
+        title: "Move your responder",
+        desc: "Use WASD or Arrow keys to follow the green safe path.",
+        key: "WASD",
+      },
+      {
+        label: "Training · Step 2 of 4",
+        title: "Identify survivor signals",
+        desc: "Move north until the Signal meter and radar arc light up.",
+        key: "RADAR",
+      },
+      {
+        label: "Training · Step 3 of 4",
+        title: "Approach the survivor",
+        desc: "Follow the amber pulse until the E prompt appears.",
+        key: "CLOSE",
+      },
+      {
+        label: "Training · Step 4 of 4",
+        title: "Locate the survivor",
+        desc: "Press E next to the hidden survivor to confirm them.",
+        key: "E",
+      },
+    ];
+
+    const segs = this.elTutorialProgress ? this.elTutorialProgress.querySelectorAll(".tut-seg") : [];
+    segs.forEach((seg, idx) => {
+      seg.className = "tut-seg";
+      if (idx < this.tutorialStep) seg.classList.add("is-done");
+      else if (idx === this.tutorialStep) seg.classList.add("is-active");
+    });
+
+    if (this.tutorialStep >= 4) {
+      this.elTutorialStepLabel.textContent = "Training Complete";
+      this.elTutorialTitle.textContent = "Great work — first survivor located";
+      this.elTutorialDesc.textContent = "Find the remaining 2 survivors and escort them to Safe Exit.";
+      this.elTutorialKey.textContent = "OK";
+      this.elTutorialCard.classList.add("is-complete");
+      return;
+    }
+
+    const cur = steps[this.tutorialStep];
+    this.elTutorialStepLabel.textContent = cur.label;
+    this.elTutorialTitle.textContent = cur.title;
+    this.elTutorialDesc.textContent = cur.desc;
+    this.elTutorialKey.textContent = cur.key;
   }
 
   _updatePlayer(dt) {

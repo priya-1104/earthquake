@@ -126,6 +126,26 @@
           </div>
         </div>
 
+        <!-- Interactive Level 1 tutorial card (auto-advances & disappears) -->
+        <aside id="tutorial-card" class="tutorial-card" hidden aria-live="polite">
+          <div class="tutorial-head">
+            <span id="tutorial-step-label" class="tutorial-kicker">Training · Step 1 of 4</span>
+            <div id="tutorial-progress" class="tutorial-progress" aria-hidden="true">
+              <span class="tut-seg is-active"></span>
+              <span class="tut-seg"></span>
+              <span class="tut-seg"></span>
+              <span class="tut-seg"></span>
+            </div>
+          </div>
+          <div class="tutorial-body">
+            <div class="tutorial-copy">
+              <strong id="tutorial-title" class="tutorial-title">Move your responder</strong>
+              <span id="tutorial-desc" class="tutorial-desc">Use WASD or Arrow keys to follow the green safe path.</span>
+            </div>
+            <kbd id="tutorial-key" class="tutorial-key">WASD</kbd>
+          </div>
+        </aside>
+
         <!-- Bottom subtle seismic bar & contextual prompt -->
         <div class="hud-bottom">
           <div id="quake-banner" class="quake-banner" hidden>

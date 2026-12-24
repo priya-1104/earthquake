@@ -311,6 +311,121 @@ button:focus-visible {
   color: #fde68a;
 }
 
+/* Interactive Level 1 tutorial card */
+.tutorial-card {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  width: min(312px, calc(100vw - 36px));
+  padding: 12px 14px;
+  background: rgba(11, 15, 20, 0.94);
+  border: 1px solid rgba(245, 158, 11, 0.52);
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 200ms ease, transform 200ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease;
+}
+
+.tutorial-card.is-complete {
+  border-color: rgba(16, 185, 129, 0.72);
+}
+
+.tutorial-card.is-fading {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+}
+
+.tutorial-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tutorial-kicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-amber);
+}
+
+.tutorial-card.is-complete .tutorial-kicker {
+  color: var(--accent-emerald);
+}
+
+.tutorial-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tut-seg {
+  width: 14px;
+  height: 3px;
+  border-radius: 1px;
+  background: rgba(148, 163, 184, 0.25);
+  transition: background-color 160ms ease;
+}
+
+.tut-seg.is-done {
+  background: var(--accent-emerald);
+}
+
+.tut-seg.is-active {
+  background: var(--accent-amber);
+}
+
+.tutorial-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tutorial-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tutorial-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.tutorial-desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #cbd5e1;
+}
+
+.tutorial-key {
+  flex-shrink: 0;
+  min-width: 44px;
+  padding: 5px 8px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: #fde68a;
+  background: rgba(28, 36, 48, 0.96);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  border-radius: 4px;
+}
+
+.tutorial-card.is-complete .tutorial-key {
+  color: #a7f3d0;
+  border-color: rgba(16, 185, 129, 0.65);
+}
+
 /* ===========================
    TITLE SCREEN
    =========================== */
