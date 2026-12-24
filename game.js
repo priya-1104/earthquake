@@ -25,30 +25,132 @@ const GameState = {
 
 const SECTOR_CONFIGS = [
   {
-    name: "Floor 1",
-    survivorsTotal: 5,
-    trappedCount: 2,
-    quakeInterval: 18,
-    ventCount: 2,
-    drainRate: 1.55,
+    name: "Level 1 · Training",
+    layoutKey: "training",
+    survivorsTotal: 3,
+    trappedCount: 0,
+    extraRubble: 0,
+    quakesEnabled: false,
+    quakeInterval: 999,
+    ventCount: 0,
+    drainRate: 0.25, // Low-hazard calm training pace
   },
   {
     name: "Floor 2",
+    layoutKey: "main",
     survivorsTotal: 7,
     trappedCount: 3,
+    extraRubble: 2,
+    quakesEnabled: true,
     quakeInterval: 15,
     ventCount: 3,
     drainRate: 1.85,
   },
   {
     name: "Floor 3",
+    layoutKey: "main",
     survivorsTotal: 9,
     trappedCount: 5,
+    extraRubble: 2,
+    quakesEnabled: true,
     quakeInterval: 12.5,
     ventCount: 4,
     drainRate: 2.15,
   },
 ];
+
+// LEVEL 1: Simple low-hazard earthquake training room layout
+const TRAINING_LAYOUT = {
+  isTraining: true,
+  rescueZones: [
+    {
+      id: "exit",
+      label: "SAFE EXIT ZONE",
+      sublabel: "DELIVER SURVIVORS HERE",
+      x: 540,
+      y: 554,
+      w: 200,
+      h: 98,
+      cx: 640,
+      cy: 603,
+    },
+  ],
+  rooms: [
+    { name: "WEST OFFICE", x: 70, y: 92, w: 330, h: 356, style: "wood", labelX: 86, labelY: 106 },
+    { name: "NORTH HALL", x: 412, y: 92, w: 456, h: 204, style: "carpet", labelX: 428, labelY: 106 },
+    { name: "EAST BREAK ROOM", x: 880, y: 92, w: 330, h: 356, style: "ceramic", labelX: 896, labelY: 106 },
+    { name: "TRAINING LOBBY", x: 70, y: 448, w: 1140, h: 218, style: "terrazzo", labelX: 86, labelY: 462 },
+    { name: "SAFE CORRIDOR", x: 412, y: 296, w: 456, h: 152, style: "marble", labelX: 428, labelY: 310 },
+  ],
+  walls: [
+    // Exterior perimeter walls
+    { x: 56, y: 78, w: 1168, h: 14 },
+    { x: 56, y: 666, w: 530, h: 14 },
+    { x: 694, y: 666, w: 530, h: 14 },
+    { x: 56, y: 78, w: 14, h: 602 },
+    { x: 1210, y: 78, w: 14, h: 602 },
+
+    // West Office right partition (wide doorway y: 240..366)
+    { x: 400, y: 92, w: 12, h: 148 },
+    { x: 400, y: 366, w: 12, h: 82 },
+
+    // East Break Room left partition (wide doorway y: 240..366)
+    { x: 868, y: 92, w: 12, h: 148 },
+    { x: 868, y: 366, w: 12, h: 82 },
+
+    // West Office bottom wall (wide south doorway x: 190..310)
+    { x: 70, y: 440, w: 120, h: 12 },
+    { x: 310, y: 440, w: 90, h: 12 },
+
+    // East Break Room bottom wall (wide south doorway x: 970..1090)
+    { x: 880, y: 440, w: 90, h: 12 },
+    { x: 1090, y: 440, w: 120, h: 12 },
+
+    // North Hall gentle divider (wide open central entry x: 538..742)
+    { x: 412, y: 288, w: 126, h: 12 },
+    { x: 742, y: 288, w: 126, h: 12 },
+  ],
+  furniture: [
+    // West Office
+    { x: 100, y: 140, w: 112, h: 46, type: "desk" },
+    { x: 268, y: 104, w: 96, h: 28, type: "bookshelf" },
+
+    // North Hall
+    { x: 552, y: 118, w: 176, h: 48, type: "conference_table" },
+
+    // East Break Room
+    { x: 940, y: 104, w: 116, h: 30, type: "filing_cabinets" },
+    { x: 1092, y: 138, w: 96, h: 42, type: "counter" },
+
+    // Training Lobby side accents (keeps center completely open)
+    { x: 106, y: 586, w: 92, h: 36, type: "reception" },
+    { x: 1084, y: 586, w: 86, h: 34, type: "stretcher" },
+  ],
+  signs: [
+    { x: 640, y: 664, text: "EXIT", color: "#10b981", dir: "down" },
+    { x: 640, y: 294, text: "NORTH HALL", color: "#10b981", dir: "none" },
+    { x: 406, y: 230, text: "OFFICE", color: "#f59e0b", dir: "left" },
+    { x: 874, y: 230, text: "BREAK", color: "#f59e0b", dir: "right" },
+    { x: 250, y: 446, text: "SAFE PATH", color: "#10b981", dir: "down" },
+    { x: 1030, y: 446, text: "SAFE PATH", color: "#10b981", dir: "down" },
+  ],
+  lights: [
+    { x: 235, y: 270, r: 185, color: "226,232,240", phase: 0.4, flicker: false },
+    { x: 640, y: 190, r: 205, color: "226,232,240", phase: 1.4, flicker: false },
+    { x: 1045, y: 270, r: 185, color: "226,232,240", phase: 2.2, flicker: false },
+    { x: 640, y: 380, r: 220, color: "16,185,129", phase: 0.6, flicker: false },
+    { x: 640, y: 590, r: 200, color: "16,185,129", phase: 0.2, flicker: false },
+    { x: 235, y: 550, r: 175, color: "245,158,11", phase: 3.1, flicker: false },
+    { x: 1045, y: 550, r: 175, color: "245,158,11", phase: 1.9, flicker: false },
+  ],
+  // 3 distinct, easily accessible survivor spots matching the 3 rooms
+  spawnPoints: [
+    { x: 248, y: 292 }, // West Office
+    { x: 640, y: 218 }, // North Hall
+    { x: 1032, y: 292 }, // East Break Room
+  ],
+  fixedSpawns: true,
+};
 
 // Two clearly marked rescue zones inside the building interior
 const RESCUE_ZONES = [
@@ -498,6 +600,7 @@ class EarthquakeGame {
     this.globalTime = 0;
 
     // World entities
+    this.activeLayout = TRAINING_LAYOUT;
     this.player = this._createPlayer();
     this.survivors = [];
     this.rubble = [];
@@ -827,13 +930,30 @@ class EarthquakeGame {
     this.particles = [];
     this.floatTexts = [];
 
+    this.activeLayout =
+      cfg.layoutKey === "training"
+        ? TRAINING_LAYOUT
+        : {
+            isTraining: false,
+            rescueZones: RESCUE_ZONES,
+            rooms: ROOMS,
+            walls: WALL_RECTS,
+            furniture: FURNITURE,
+            signs: EMERGENCY_SIGNS,
+            lights: LIGHT_FIXTURES,
+            spawnPoints: SURVIVOR_SPAWN_POINTS,
+            fixedSpawns: false,
+          };
+
     this._bakeStaticBuilding(210 + this.sectorIndex * 43);
 
     const rng = seededRandom(Math.floor(Math.random() * 999999) + this.sectorIndex * 19);
-    const pool = [...SURVIVOR_SPAWN_POINTS];
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
+    const pool = [...this.activeLayout.spawnPoints];
+    if (!this.activeLayout.fixedSpawns) {
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
     }
 
     for (let i = 0; i < cfg.survivorsTotal; i++) {
@@ -874,8 +994,9 @@ class EarthquakeGame {
       });
     }
 
-    // Add 2 extra fallen ceiling debris obstacles
-    for (let i = 0; i < 2; i++) {
+    // Extra non-blocking rubble obstacles only on higher floors
+    const extraCount = cfg.extraRubble || 0;
+    for (let i = 0; i < extraCount; i++) {
       const pt = pool[cfg.survivorsTotal + i];
       if (!pt) continue;
       this.rubble.push({
@@ -889,6 +1010,26 @@ class EarthquakeGame {
         hitFlash: 0,
         hasSurvivor: false,
       });
+    }
+
+    // Optional small training debris tucked away off the main walking paths
+    if (this.activeLayout.isTraining) {
+      this.rubble.push({
+        id: 990,
+        x: 342,
+        y: 556,
+        radius: 20,
+        hp: 50,
+        maxHp: 50,
+        seed: 77,
+        hitFlash: 0,
+        hasSurvivor: false,
+      });
+      this._showMessage(
+        "Training Room: Follow green safe paths, locate 3 survivors with E, escort to Exit",
+        "signal",
+        5.0
+      );
     }
 
     this.vents = VENT_POINTS.slice(0, cfg.ventCount).map((vp, idx) => ({
@@ -958,43 +1099,173 @@ class EarthquakeGame {
     ctx.fillText("OUTSIDE ASSEMBLY", 640, 698);
 
     // 3. Textured Floors per Room
-    for (const room of ROOMS) {
+    for (const room of this.activeLayout.rooms) {
       this._drawRoomFloor(ctx, room, rng);
     }
 
-    // 4. Scattered interior earthquake damage: cracks, papers, ceiling tiles, glass shards, caution tape
-    this._drawInteriorDamageDetails(ctx, rng);
+    // 4. Scattered interior earthquake damage or gentle training room cracks & fallen objects
+    if (this.activeLayout.isTraining) {
+      this._drawTrainingDetails(ctx, rng);
+    } else {
+      this._drawInteriorDamageDetails(ctx, rng);
+      this._drawCorridorGuidanceStrips(ctx);
+    }
 
-    // 5. Painted floor exit route arrows along the Central Corridor
-    this._drawCorridorGuidanceStrips(ctx);
-
-    // 6. Subtle room zone captions (quiet, crisp architectural typography)
-    for (const room of ROOMS) {
-      ctx.fillStyle = "rgba(226, 232, 240, 0.34)";
+    // 5. Subtle room zone captions (quiet, crisp architectural typography)
+    for (const room of this.activeLayout.rooms) {
+      ctx.fillStyle = "rgba(226, 232, 240, 0.36)";
       ctx.font = "600 10px 'IBM Plex Mono', monospace";
       ctx.textAlign = "left";
       ctx.textBaseline = "top";
       ctx.fillText(room.name, room.labelX, room.labelY);
     }
 
-    // 7. Decorative non-blocking interior props (chairs, plants, stanchions, fallen folders)
-    this._drawDecorativeProps(ctx, rng);
+    // 6. Decorative non-blocking interior props
+    if (!this.activeLayout.isTraining) {
+      this._drawDecorativeProps(ctx, rng);
+    }
 
-    // 8. Large solid interior furniture (matches collision array)
-    for (const f of FURNITURE) {
+    // 7. Large solid interior furniture (matches collision array)
+    for (const f of this.activeLayout.furniture) {
       this._drawFurniturePiece(ctx, f);
     }
 
-    // 9. Thick reinforced walls with dark architectural cutaway cross-sections & rebar cracks
+    // 8. Thick reinforced walls with dark architectural cutaway cross-sections
     this._drawWalls(ctx, rng);
 
-    // 10. Cracked exterior glass window frames along North facade
+    // 9. Cracked exterior glass window frames along North facade
     this._drawNorthWindows(ctx);
 
-    // 11. Illuminated emergency signs along interior walls
-    for (const sign of EMERGENCY_SIGNS) {
+    // 10. Illuminated emergency signs along interior walls
+    for (const sign of this.activeLayout.signs) {
       this._drawEmergencySign(ctx, sign);
     }
+  }
+
+  _drawTrainingDetails(ctx, rng) {
+    // 1. Safe walking paths connecting Exit Zone to all 3 rooms
+    ctx.save();
+    const drawSafeLane = (points) => {
+      // Wide subtle emerald walkway bed
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.08)";
+      ctx.lineWidth = 42;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.stroke();
+
+      // Clean dashed centerline
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.38)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
+
+    // Main trunk from Exit Zone north into Safe Corridor & North Hall
+    drawSafeLane([{ x: 640, y: 550 }, { x: 640, y: 245 }]);
+    // Left branch to West Office
+    drawSafeLane([{ x: 640, y: 378 }, { x: 250, y: 378 }, { x: 250, y: 320 }]);
+    // Right branch to East Break Room
+    drawSafeLane([{ x: 640, y: 378 }, { x: 1030, y: 378 }, { x: 1030, y: 320 }]);
+    ctx.restore();
+
+    // 2. Small non-threatening floor cracks
+    ctx.strokeStyle = "rgba(8, 12, 18, 0.55)";
+    ctx.lineWidth = 1.6;
+    [
+      { x: 165, y: 220 },
+      { x: 500, y: 185 },
+      { x: 960, y: 215 },
+      { x: 470, y: 520 },
+      { x: 830, y: 515 },
+    ].forEach((o) => {
+      let cx = o.x;
+      let cy = o.y;
+      let ang = rng() * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let i = 0; i < 3; i++) {
+        ang += (rng() - 0.5) * 1.1;
+        cx += Math.cos(ang) * (12 + rng() * 14);
+        cy += Math.sin(ang) * (12 + rng() * 14);
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    });
+
+    // 3. Fallen training objects (papers, books, tipped office chairs, small fallen ceiling tile)
+    [
+      { x: 160, y: 210, n: 5 },
+      { x: 1020, y: 205, n: 5 },
+      { x: 580, y: 186, n: 3 },
+    ].forEach((c) => {
+      for (let i = 0; i < c.n; i++) {
+        ctx.save();
+        ctx.translate(c.x + (rng() - 0.5) * 56, c.y + (rng() - 0.5) * 40);
+        ctx.rotate(rng() * Math.PI);
+        ctx.fillStyle = "rgba(226, 232, 240, 0.48)";
+        ctx.fillRect(-4, -5, 8, 10);
+        ctx.restore();
+      }
+    });
+
+    const drawChair = (x, y, rot) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.fillStyle = "rgba(0,0,0,0.32)";
+      ctx.fillRect(-7, -7, 15, 15);
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(-8, -8, 16, 16);
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(-8, -10, 16, 4);
+      ctx.restore();
+    };
+    drawChair(156, 204, 0.55);
+    drawChair(602, 180, -0.4);
+    drawChair(682, 182, 0.65);
+    drawChair(992, 186, 1.1);
+
+    // 4. Small decorative fallen ceiling tile
+    ctx.save();
+    ctx.translate(778, 494);
+    ctx.rotate(0.28);
+    ctx.fillStyle = "rgba(100, 116, 139, 0.2)";
+    ctx.beginPath();
+    ctx.arc(0, 0, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#64748b";
+    ctx.fillRect(-9, -7, 18, 14);
+    ctx.restore();
+
+    // 5. Clear diegetic visual instructions painted cleanly on the Training Lobby floor
+    const drawCallout = (x, y, step, text, color = "#e2e8f0") => {
+      ctx.save();
+      ctx.font = "700 10px 'IBM Plex Mono', monospace";
+      const label = `${step}  ${text}`;
+      const tw = ctx.measureText(label).width + 18;
+      ctx.fillStyle = "rgba(11, 15, 20, 0.72)";
+      ctx.fillRect(x - tw / 2, y - 11, tw, 22);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x - tw / 2, y - 11, tw, 22);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, x, y + 0.5);
+      ctx.restore();
+    };
+
+    drawCallout(640, 520, "1.", "MOVE: WASD / ARROWS", "#cbd5e1");
+    drawCallout(250, 494, "2.", "DETECT & PRESS E TO LOCATE", "#fbbf24");
+    drawCallout(1030, 494, "3.", "ESCORT TO SAFE EXIT ZONE", "#34d399");
+    drawCallout(640, 412, "TRAINING", "LOW HAZARD · 3 SURVIVORS", "#34d399");
   }
 
   _drawRoomFloor(ctx, room, rng) {
@@ -1509,7 +1780,7 @@ class EarthquakeGame {
   }
 
   _drawWalls(ctx, rng) {
-    for (const w of WALL_RECTS) {
+    for (const w of this.activeLayout.walls) {
       // Dark architectural structural cutaway core
       ctx.fillStyle = "#0d1218";
       ctx.fillRect(w.x, w.y, w.w, w.h);
@@ -1707,8 +1978,8 @@ class EarthquakeGame {
       p.x = clamp(p.x, minX, maxX);
       p.y = clamp(p.y, minY, maxY);
 
-      for (const w of WALL_RECTS) this._pushCircleFromRect(p, w);
-      for (const f of FURNITURE) this._pushCircleFromRect(p, f);
+      for (const w of this.activeLayout.walls) this._pushCircleFromRect(p, w);
+      for (const f of this.activeLayout.furniture) this._pushCircleFromRect(p, f);
 
       for (const r of this.rubble) {
         const dx = p.x - r.x;
@@ -1894,13 +2165,13 @@ class EarthquakeGame {
   }
 
   _inAnyRescueZone(x, y) {
-    return RESCUE_ZONES.some(
+    return this.activeLayout.rescueZones.some(
       (z) => x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h
     );
   }
 
   _getMatchingRescueZone(x, y) {
-    return RESCUE_ZONES.find(
+    return this.activeLayout.rescueZones.find(
       (z) => x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h
     );
   }
@@ -1960,7 +2231,9 @@ class EarthquakeGame {
   }
 
   _getRoomName(x, y) {
-    const r = ROOMS.find((rm) => x >= rm.x && x <= rm.x + rm.w && y >= rm.y && y <= rm.y + rm.h);
+    const r = this.activeLayout.rooms.find(
+      (rm) => x >= rm.x && x <= rm.x + rm.w && y >= rm.y && y <= rm.y + rm.h
+    );
     return r ? r.name.replace(/\b\w+/g, (w) => w[0] + w.slice(1).toLowerCase()) : "Hallway";
   }
 
@@ -1994,6 +2267,10 @@ class EarthquakeGame {
 
   _updateQuakeCycle(dt) {
     const cfg = SECTOR_CONFIGS[this.sectorIndex];
+    if (!cfg.quakesEnabled) {
+      this.elQuakeBanner.hidden = true;
+      return;
+    }
     const intenseMul = this.difficulty === "intense" ? 0.78 : 1;
 
     if (this.quakeActiveTimer > 0) {
@@ -2439,7 +2716,7 @@ class EarthquakeGame {
     const carrying = this.player.carrying.length > 0;
     const pulse = 0.5 + 0.5 * Math.sin(this.globalTime * 4.5);
 
-    for (const z of RESCUE_ZONES) {
+    for (const z of this.activeLayout.rescueZones) {
       // Soft emerald staging floor wash
       ctx.fillStyle = carrying
         ? `rgba(16, 185, 129, ${0.18 + pulse * 0.1})`
@@ -3005,7 +3282,7 @@ class EarthquakeGame {
 
   _drawEmergencyLighting(ctx) {
     // Subtle overhead ambient emergency pool lighting for atmospheric depth
-    for (const l of LIGHT_FIXTURES) {
+    for (const l of this.activeLayout.lights) {
       let intensity = 0.065;
       if (l.flicker) {
         const wave = Math.sin(this.globalTime * 7.2 + l.phase) * Math.sin(this.globalTime * 2.3 + l.phase);
