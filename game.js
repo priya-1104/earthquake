@@ -1217,9 +1217,11 @@ class EarthquakeGame {
     this.elEndModal = document.getElementById("end-modal");
 
     this.elHudSector = document.getElementById("hud-sector");
+    this.elHudLevelName = document.getElementById("hud-level-name");
     this.elHudLocated = document.getElementById("hud-located");
     this.elHudSaved = document.getElementById("hud-saved");
     this.elHudRescueTrack = document.getElementById("hud-rescue-track");
+    this.elHudRescuePct = document.getElementById("hud-rescue-pct");
     this.elHudSignalBars = document.getElementById("hud-signal-bars");
     this.elHudSignalText = document.getElementById("hud-signal-text");
     this.elHudCarrying = document.getElementById("hud-carrying");
@@ -1227,8 +1229,11 @@ class EarthquakeGame {
     this.elHudHpFill = document.getElementById("hud-hp-fill");
     this.elHudHpText = document.getElementById("hud-hp-text");
     this.elHudScore = document.getElementById("hud-score");
+    this.elHudTimerBox = document.getElementById("hud-timer-box");
     this.elHudTimerLabel = document.getElementById("hud-timer-label");
     this.elHudTimer = document.getElementById("hud-timer");
+    this.lastHudScore = 0;
+    this.scoreBumpTimer = 0;
     this.elQuakeBanner = document.getElementById("quake-banner");
     this.elQuakeBannerText = document.getElementById("quake-banner-text");
     this.elActionHint = document.getElementById("action-hint");
@@ -4386,8 +4391,23 @@ class EarthquakeGame {
   _syncHUD() {
     const cfg = SECTOR_CONFIGS[this.sectorIndex];
     this.elHudSector.textContent = `${this.sectorIndex + 1} / ${TOTAL_SECTORS}`;
+    if (this.elHudLevelName) {
+      this.elHudLevelName.textContent =
+        this.sectorIndex === 0
+          ? "Training"
+          : this.sectorIndex === 1
+          ? "Collapsed"
+          : "Upper";
+    }
     this.elHudLocated.textContent = `${this.sectorLocated} / ${cfg.survivorsTotal}`;
     this.elHudSaved.textContent = `${this.sectorSaved} / ${cfg.survivorsTotal}`;
+    if (this.elHudRescuePct) {
+      const rescuePct =
+        cfg.survivorsTotal > 0
+          ? Math.round((this.sectorSaved / cfg.survivorsTotal) * 100)
+          : 0;
+      this.elHudRescuePct.textContent = `${rescuePct}%`;
+    }
     this.elHudCarrying.textContent = `${this.player.carrying.length} / ${MAX_CARRY}`;
     this.elHudLosses.textContent = `${this.totalLosses} / ${MAX_LOSSES}`;
 
@@ -4445,20 +4465,36 @@ class EarthquakeGame {
     this.elHudHpText.textContent = String(Math.round(this.player.hp));
 
     this.elHudScore.textContent = this.score.toLocaleString();
+    if (this.score > this.lastHudScore) {
+      this.lastHudScore = this.score;
+      this.elHudScore.className = "hud-value hud-score is-bump";
+      clearTimeout(this.scoreBumpTimer);
+      this.scoreBumpTimer = setTimeout(() => {
+        if (this.elHudScore) this.elHudScore.className = "hud-value hud-score";
+      }, 280);
+    } else if (this.score < this.lastHudScore) {
+      this.lastHudScore = this.score;
+      this.elHudScore.className = "hud-value hud-score";
+    }
+
     if (this.sectorTimeLimit > 0) {
       if (this.elHudTimerLabel) this.elHudTimerLabel.textContent = "Time Left";
       this.elHudTimer.textContent = formatTime(this.sectorTimeRemaining);
       if (this.sectorTimeRemaining <= 20) {
-        this.elHudTimer.className = "hud-value is-crit";
+        this.elHudTimer.className = "hud-value hud-timer-val is-crit";
+        if (this.elHudTimerBox) this.elHudTimerBox.className = "hud-stat hud-timer-box is-crit";
       } else if (this.sectorTimeRemaining <= 45) {
-        this.elHudTimer.className = "hud-value is-warn";
+        this.elHudTimer.className = "hud-value hud-timer-val is-warn";
+        if (this.elHudTimerBox) this.elHudTimerBox.className = "hud-stat hud-timer-box is-warn";
       } else {
-        this.elHudTimer.className = "hud-value";
+        this.elHudTimer.className = "hud-value hud-timer-val";
+        if (this.elHudTimerBox) this.elHudTimerBox.className = "hud-stat hud-timer-box";
       }
     } else {
       if (this.elHudTimerLabel) this.elHudTimerLabel.textContent = "Time";
       this.elHudTimer.textContent = formatTime(this.elapsedTime);
-      this.elHudTimer.className = "hud-value";
+      this.elHudTimer.className = "hud-value hud-timer-val";
+      if (this.elHudTimerBox) this.elHudTimerBox.className = "hud-stat hud-timer-box";
     }
 
     this._syncSurvivorTracker();
