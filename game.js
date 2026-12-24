@@ -346,6 +346,103 @@ const LEVEL2_LAYOUT = {
     { id: "bf2", x: 694, y: 154, w: 124, h: 68, label: "COLLAPSED PIT", seed: 202 },
     { id: "bf3", x: 568, y: 360, w: 144, h: 30, label: "FLOOR BREACH", seed: 303 },
   ],
+  // Shifting steel bridge platforms gliding across collapsed atrium pits
+  shiftingPlatforms: [
+    {
+      id: "sp1",
+      pitId: "bf1",
+      x: 446,
+      y: 158,
+      w: 44,
+      h: 64,
+      minX: 446,
+      maxX: 526,
+      speed: 38,
+      dir: 1,
+      pauseDur: 1.6,
+      warnDur: 0.7,
+    },
+    {
+      id: "sp2",
+      pitId: "bf2",
+      x: 774,
+      y: 154,
+      w: 44,
+      h: 68,
+      minX: 694,
+      maxX: 774,
+      speed: 34,
+      dir: -1,
+      pauseDur: 1.8,
+      warnDur: 0.7,
+    },
+  ],
+  // Heavy concrete debris slabs sliding along worn tracks in Central Concourse
+  movingDebris: [
+    {
+      id: "md1",
+      x: 508,
+      y: 310,
+      w: 36,
+      h: 32,
+      axis: "y",
+      minPos: 308,
+      maxPos: 408,
+      speed: 48,
+      dir: 1,
+      pauseDur: 1.25,
+      warnDur: 0.75,
+    },
+    {
+      id: "md2",
+      x: 734,
+      y: 408,
+      w: 36,
+      h: 32,
+      axis: "y",
+      minPos: 308,
+      maxPos: 408,
+      speed: 48,
+      dir: -1,
+      pauseDur: 1.25,
+      warnDur: 0.75,
+    },
+  ],
+  // Timed alternating unstable structural bulkheads creating changing pathways
+  stageShiftPeriod: 13.5,
+  stageShiftWarn: 2.4,
+  dynamicGates: [
+    {
+      id: "gate_atrium_mid",
+      x: 608,
+      y: 286,
+      w: 64,
+      h: 16,
+      horiz: true,
+      closedInPhase: 1,
+      label: "BREACH GATE",
+    },
+    {
+      id: "gate_atrium_west",
+      x: 422,
+      y: 286,
+      w: 64,
+      h: 16,
+      horiz: true,
+      closedInPhase: 0,
+      label: "WEST GATE",
+    },
+    {
+      id: "gate_east_link",
+      x: 950,
+      y: 348,
+      w: 16,
+      h: 62,
+      horiz: false,
+      closedInPhase: 1,
+      label: "GEN GATE",
+    },
+  ],
   // Crafted large solid clearable debris chunks creating tactical tension
   largeRubble: [
     { id: 810, x: 428, y: 410, radius: 22, hp: 105, seed: 411, isLarge: true },
@@ -917,6 +1014,12 @@ class EarthquakeGame {
     this.rubble = [];
     this.debrisStrikes = [];
     this.brokenFloors = [];
+    this.shiftingPlatforms = [];
+    this.movingDebris = [];
+    this.dynamicGates = [];
+    this.stagePhase = 0;
+    this.stageShiftTimer = 0;
+    this.stageShiftWarning = false;
     this.floorCracks = [];
     this.unstableProps = [];
     this.vents = [];
@@ -1309,6 +1412,12 @@ class EarthquakeGame {
     this.rubble = [];
     this.debrisStrikes = [];
     this.brokenFloors = [];
+    this.shiftingPlatforms = [];
+    this.movingDebris = [];
+    this.dynamicGates = [];
+    this.stagePhase = 0;
+    this.stageShiftTimer = 0;
+    this.stageShiftWarning = false;
     this.floorCracks = [];
     this.unstableProps = [];
     this.craters = [];
@@ -1332,6 +1441,9 @@ class EarthquakeGame {
             lights: LIGHT_FIXTURES,
             spawnPoints: SURVIVOR_SPAWN_POINTS,
             brokenFloors: [],
+            shiftingPlatforms: [],
+            movingDebris: [],
+            dynamicGates: [],
             largeRubble: [],
             floorCracks: [],
             unstableProps: [],
@@ -1463,6 +1575,34 @@ class EarthquakeGame {
     }));
 
     this.brokenFloors = (this.activeLayout.brokenFloors || []).map((bf) => ({ ...bf }));
+
+    this.shiftingPlatforms = (this.activeLayout.shiftingPlatforms || []).map((sp) => ({
+      ...sp,
+      speed: sp.speed * (this.difficulty === "intense" ? 1.18 : 1),
+      pauseTimer: sp.pauseDur * 0.5,
+      moving: false,
+      warning: false,
+      dx: 0,
+    }));
+
+    this.movingDebris = (this.activeLayout.movingDebris || []).map((md) => ({
+      ...md,
+      speed: md.speed * (this.difficulty === "intense" ? 1.2 : 1),
+      pauseTimer: md.pauseDur * 0.4,
+      moving: false,
+      warning: false,
+      dx: 0,
+      dy: 0,
+    }));
+
+    this.stagePhase = 0;
+    this.stageShiftTimer = this.activeLayout.stageShiftPeriod || 0;
+    this.stageShiftWarning = false;
+    this.dynamicGates = (this.activeLayout.dynamicGates || []).map((g) => ({
+      ...g,
+      state: g.closedInPhase === 0 ? "sealed" : "open",
+      warnProgress: 0,
+    }));
 
     this.floorCracks = (this.activeLayout.floorCracks || []).map((fc) => ({
       ...fc,
@@ -2603,6 +2743,7 @@ class EarthquakeGame {
 
     if (this.actionBufferTimer > 0) this.actionBufferTimer -= dt;
 
+    this._updateStageGeometry(dt);
     this._updatePlayer(dt);
     this._updateQuakeCycle(dt);
     this._updateDebrisStrikes(dt);
@@ -2829,9 +2970,34 @@ class EarthquakeGame {
       for (const w of this.activeLayout.walls) this._pushCircleFromRect(p, w);
       for (const f of this.activeLayout.furniture) this._pushCircleFromRect(p, f);
 
-      // Permanent broken floor pits block player movement
+      // Broken floor pits split dynamically around shifting floor platform bridges
       for (const bf of this.brokenFloors) {
-        this._pushCircleFromRect(p, bf);
+        const plat = this.shiftingPlatforms.find((sp) => sp.pitId === bf.id);
+        if (!plat) {
+          this._pushCircleFromRect(p, bf);
+        } else {
+          const leftW = plat.x - bf.x;
+          if (leftW > 0.5) {
+            this._pushCircleFromRect(p, { x: bf.x, y: bf.y, w: leftW, h: bf.h });
+          }
+          const rightX = plat.x + plat.w;
+          const rightW = bf.x + bf.w - rightX;
+          if (rightW > 0.5) {
+            this._pushCircleFromRect(p, { x: rightX, y: bf.y, w: rightW, h: bf.h });
+          }
+        }
+      }
+
+      // Moving heavy concrete debris slabs collide using live positions
+      for (const md of this.movingDebris) {
+        this._pushCircleFromRect(p, md);
+      }
+
+      // Timed alternating structural bulkhead gates block sealed pathways
+      for (const gate of this.dynamicGates) {
+        if (gate.state === "sealed") {
+          this._pushCircleFromRect(p, gate);
+        }
       }
 
       // Solid active floor cracks block player movement
@@ -3212,11 +3378,167 @@ class EarthquakeGame {
       return;
     }
 
-    this.elQuakeBanner.hidden = true;
+    // Show structural shift warning inside shared bottom banner when no tremor is overriding it
+    if (this.stageShiftWarning && this.dynamicGates.length > 0) {
+      this.elQuakeBanner.hidden = false;
+      this.elQuakeBannerText.textContent = `Pathways shifting · ${this.stageShiftTimer.toFixed(1)}s — clear amber gates`;
+    } else {
+      this.elQuakeBanner.hidden = true;
+    }
+
     this.quakeCooldown -= dt;
     if (this.quakeCooldown <= 0) {
       this.quakeWarningTimer = warnDur;
       this.sound.playQuakeWarning();
+    }
+  }
+
+  _updateStageGeometry(dt) {
+    const p = this.player;
+
+    // 1. Shifting floor platforms gliding across broken floor pits
+    for (const sp of this.shiftingPlatforms) {
+      sp.dx = 0;
+      if (sp.pauseTimer > 0) {
+        sp.pauseTimer -= dt;
+        sp.moving = false;
+        sp.warning = sp.pauseTimer <= sp.warnDur;
+        continue;
+      }
+      sp.moving = true;
+      sp.warning = false;
+      const prevX = sp.x;
+      sp.x += sp.dir * sp.speed * dt;
+      if (sp.x >= sp.maxX) {
+        sp.x = sp.maxX;
+        sp.dir = -1;
+        sp.pauseTimer = sp.pauseDur;
+        sp.moving = false;
+      } else if (sp.x <= sp.minX) {
+        sp.x = sp.minX;
+        sp.dir = 1;
+        sp.pauseTimer = sp.pauseDur;
+        sp.moving = false;
+      }
+      sp.dx = sp.x - prevX;
+
+      // Carry the player smoothly across the pit when standing on the platform
+      if (
+        sp.dx !== 0 &&
+        p.x >= prevX &&
+        p.x <= prevX + sp.w &&
+        p.y >= sp.y &&
+        p.y <= sp.y + sp.h
+      ) {
+        p.x += sp.dx;
+      }
+    }
+
+    // 2. Moving heavy debris slabs sliding along worn floor tracks
+    for (const md of this.movingDebris) {
+      md.dx = 0;
+      md.dy = 0;
+      if (md.pauseTimer > 0) {
+        md.pauseTimer -= dt;
+        md.moving = false;
+        md.warning = md.pauseTimer <= md.warnDur;
+        continue;
+      }
+      md.moving = true;
+      md.warning = false;
+      if (md.axis === "y") {
+        const prevY = md.y;
+        md.y += md.dir * md.speed * dt;
+        if (md.y >= md.maxPos) {
+          md.y = md.maxPos;
+          md.dir = -1;
+          md.pauseTimer = md.pauseDur;
+        } else if (md.y <= md.minPos) {
+          md.y = md.minPos;
+          md.dir = 1;
+          md.pauseTimer = md.pauseDur;
+        }
+        md.dy = md.y - prevY;
+      } else {
+        const prevX = md.x;
+        md.x += md.dir * md.speed * dt;
+        if (md.x >= md.maxPos) {
+          md.x = md.maxPos;
+          md.dir = -1;
+          md.pauseTimer = md.pauseDur;
+        } else if (md.x <= md.minPos) {
+          md.x = md.minPos;
+          md.dir = 1;
+          md.pauseTimer = md.pauseDur;
+        }
+        md.dx = md.x - prevX;
+      }
+
+      if (Math.random() < 0.08) {
+        this._spawnDust(md.x + md.w / 2, md.y + md.h / 2, 1, "#94a3b8", 24);
+      }
+
+      // Firmly bump player aside if moving slab sweeps into them
+      if (this._circleHitsRect(p.x, p.y, p.radius, md)) {
+        this._pushCircleFromRect(p, md);
+        this._damagePlayer(8, md.x + md.w / 2, md.y + md.h / 2);
+      }
+    }
+
+    // 3. Timed alternating structural gates / changing pathways
+    if (this.dynamicGates.length > 0 && this.activeLayout.stageShiftPeriod) {
+      const period = this.activeLayout.stageShiftPeriod * (this.difficulty === "intense" ? 0.85 : 1);
+      const warnWindow = this.activeLayout.stageShiftWarn || 2.4;
+      const prevWarn = this.stageShiftWarning;
+      this.stageShiftTimer -= dt;
+
+      if (this.stageShiftTimer <= warnWindow && this.stageShiftTimer > 0) {
+        this.stageShiftWarning = true;
+        if (!prevWarn) {
+          this.sound.playCreakWarning();
+        }
+        const warnProg = clamp(1 - this.stageShiftTimer / warnWindow, 0, 1);
+        for (const gate of this.dynamicGates) {
+          const nextPhase = 1 - this.stagePhase;
+          if (gate.closedInPhase === nextPhase) {
+            gate.state = "warning";
+            gate.warnProgress = warnProg;
+          }
+        }
+      } else if (this.stageShiftTimer <= 0) {
+        this.stagePhase = 1 - this.stagePhase;
+        this.stageShiftTimer = period;
+        this.stageShiftWarning = false;
+        this.sound.playThud();
+        this._triggerShake(0.22, 3.2);
+        this._showMessage(
+          "Pathways shifted — reroute around sealed breaches!",
+          "signal",
+          2.6
+        );
+
+        for (const gate of this.dynamicGates) {
+          const shouldSeal = gate.closedInPhase === this.stagePhase;
+          gate.state = shouldSeal ? "sealed" : "open";
+          gate.warnProgress = 0;
+          if (shouldSeal) {
+            this._spawnDust(gate.x + gate.w / 2, gate.y + gate.h / 2, 12, "#94a3b8", 92);
+            // Safely eject player perpendicular to wall if standing inside closing doorway
+            if (this._circleHitsRect(p.x, p.y, p.radius, gate)) {
+              if (gate.horiz) {
+                const midY = gate.y + gate.h / 2;
+                p.y = p.y <= midY ? gate.y - p.radius - 2 : gate.y + gate.h + p.radius + 2;
+              } else {
+                const midX = gate.x + gate.w / 2;
+                p.x = p.x <= midX ? gate.x - p.radius - 2 : gate.x + gate.w + p.radius + 2;
+              }
+              this._damagePlayer(8, gate.x + gate.w / 2, gate.y + gate.h / 2);
+            }
+          }
+        }
+      } else {
+        this.stageShiftWarning = false;
+      }
     }
   }
 
@@ -3357,6 +3679,12 @@ class EarthquakeGame {
     }
     for (const bf of this.brokenFloors) {
       if (this._circleHitsRect(x, y, pad, bf)) return true;
+    }
+    for (const md of this.movingDebris) {
+      if (this._circleHitsRect(x, y, pad, md)) return true;
+    }
+    for (const gate of this.dynamicGates) {
+      if (this._circleHitsRect(x, y, pad, gate)) return true;
     }
     return false;
   }
@@ -3896,8 +4224,11 @@ class EarthquakeGame {
     // Animated dynamic layers
     this._drawCraters(ctx);
     this._drawBrokenFloors(ctx);
+    this._drawShiftingPlatforms(ctx);
     this._drawFloorCracks(ctx);
+    this._drawDynamicGates(ctx);
     this._drawRescueZones(ctx);
+    this._drawMovingDebris(ctx);
     this._drawUnstableProps(ctx);
     this._drawVents(ctx);
     this._drawDebrisTelegraphs(ctx);
@@ -4094,6 +4425,206 @@ class EarthquakeGame {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(bf.label || "BROKEN FLOOR", cx, cy);
+    }
+  }
+
+  _drawShiftingPlatforms(ctx) {
+    for (const sp of this.shiftingPlatforms) {
+      // Exposed steel slide rails spanning the broken floor pit
+      ctx.strokeStyle = "#64748b";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(sp.minX, sp.y + 10);
+      ctx.lineTo(sp.maxX + sp.w, sp.y + 10);
+      ctx.moveTo(sp.minX, sp.y + sp.h - 10);
+      ctx.lineTo(sp.maxX + sp.w, sp.y + sp.h - 10);
+      ctx.stroke();
+
+      // Reinforced sliding bridge deck
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(sp.x, sp.y + 2, sp.w, sp.h - 4);
+      ctx.fillStyle = "#475569";
+      ctx.fillRect(sp.x + 3, sp.y + 5, sp.w - 6, sp.h - 10);
+
+      // Tread grip ribs
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
+      ctx.lineWidth = 1.6;
+      for (let gx = sp.x + 8; gx < sp.x + sp.w - 6; gx += 8) {
+        ctx.beginPath();
+        ctx.moveTo(gx, sp.y + 6);
+        ctx.lineTo(gx, sp.y + sp.h - 6);
+        ctx.stroke();
+      }
+
+      // Caution rim (flashes amber right before sliding!)
+      const rim = sp.warning ? "#fbbf24" : "#10b981";
+      ctx.strokeStyle = rim;
+      ctx.lineWidth = sp.warning ? 2.4 : 1.8;
+      ctx.strokeRect(sp.x + 1, sp.y + 2, sp.w - 2, sp.h - 4);
+
+      // Direction chevron when moving or about to move
+      const cx = sp.x + sp.w / 2;
+      const cy = sp.y + sp.h / 2;
+      ctx.strokeStyle = rim;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - sp.dir * 5, cy - 6);
+      ctx.lineTo(cx + sp.dir * 5, cy);
+      ctx.lineTo(cx - sp.dir * 5, cy + 6);
+      ctx.stroke();
+    }
+  }
+
+  _drawMovingDebris(ctx) {
+    for (const md of this.movingDebris) {
+      // Scraped concrete floor track & end-stop bumpers
+      ctx.save();
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([6, 5]);
+      if (md.axis === "y") {
+        const tx = md.x + md.w / 2;
+        ctx.beginPath();
+        ctx.moveTo(tx, md.minPos);
+        ctx.lineTo(tx, md.maxPos + md.h);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(245, 158, 11, 0.42)";
+        ctx.fillRect(md.x + 6, md.minPos - 2, md.w - 12, 3);
+        ctx.fillRect(md.x + 6, md.maxPos + md.h - 1, md.w - 12, 3);
+      } else {
+        const ty = md.y + md.h / 2;
+        ctx.beginPath();
+        ctx.moveTo(md.minPos, ty);
+        ctx.lineTo(md.maxPos + md.w, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(245, 158, 11, 0.42)";
+        ctx.fillRect(md.minPos - 2, md.y + 6, 3, md.h - 12);
+        ctx.fillRect(md.maxPos + md.w - 1, md.y + 6, 3, md.h - 12);
+      }
+      ctx.restore();
+
+      // Travel direction preview chevron before sliding
+      if (md.warning) {
+        const mx = md.x + md.w / 2;
+        const my = md.y + md.h / 2;
+        ctx.strokeStyle = "#fbbf24";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        if (md.axis === "y") {
+          const ay = md.dir > 0 ? md.y + md.h + 10 : md.y - 10;
+          ctx.moveTo(mx - 6, ay - md.dir * 5);
+          ctx.lineTo(mx, ay + md.dir * 4);
+          ctx.lineTo(mx + 6, ay - md.dir * 5);
+        } else {
+          const ax = md.dir > 0 ? md.x + md.w + 10 : md.x - 10;
+          ctx.moveTo(ax - md.dir * 5, my - 6);
+          ctx.lineTo(ax + md.dir * 4, my);
+          ctx.lineTo(ax - md.dir * 5, my + 6);
+        }
+        ctx.stroke();
+      }
+
+      // Drop shadow & heavy sliding concrete slab
+      ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+      ctx.fillRect(md.x + 3, md.y + 4, md.w, md.h);
+
+      ctx.fillStyle = "#4b4642";
+      ctx.fillRect(md.x, md.y, md.w, md.h);
+      ctx.fillStyle = "#645f5a";
+      ctx.fillRect(md.x + 3, md.y + 3, md.w - 6, md.h - 6);
+
+      // Steel binding straps & hazard corner border
+      ctx.strokeStyle = md.warning ? "#fbbf24" : "#f59e0b";
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(md.x + 0.5, md.y + 0.5, md.w - 1, md.h - 1);
+
+      ctx.strokeStyle = "#1e293b";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(md.x + 6, md.y + 6);
+      ctx.lineTo(md.x + md.w - 6, md.y + md.h - 6);
+      ctx.moveTo(md.x + md.w - 6, md.y + 6);
+      ctx.lineTo(md.x + 6, md.y + md.h - 6);
+      ctx.stroke();
+    }
+  }
+
+  _drawDynamicGates(ctx) {
+    for (const gate of this.dynamicGates) {
+      const cx = gate.x + gate.w / 2;
+      const cy = gate.y + gate.h / 2;
+
+      if (gate.state === "open") {
+        // Subtle open passage marker with emerald guide rails
+        ctx.save();
+        ctx.strokeStyle = "rgba(16, 185, 129, 0.45)";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.strokeRect(gate.x + 1, gate.y + 1, gate.w - 2, gate.h - 2);
+        ctx.restore();
+      } else if (gate.state === "warning") {
+        const pulse = 0.5 + 0.5 * Math.sin(this.globalTime * 16);
+        ctx.fillStyle = `rgba(245, 158, 11, ${0.18 + pulse * 0.22})`;
+        ctx.fillRect(gate.x, gate.y, gate.w, gate.h);
+        ctx.save();
+        ctx.strokeStyle = "#fbbf24";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(gate.x, gate.y, gate.w, gate.h);
+        ctx.restore();
+
+        // Compact warning label + countdown bar
+        ctx.fillStyle = "rgba(11, 15, 20, 0.9)";
+        ctx.fillRect(cx - 28, gate.y - 19, 56, 14);
+        ctx.fillStyle = "#f59e0b";
+        ctx.fillRect(cx - 28, gate.y - 7, 56 * gate.warnProgress, 2);
+        ctx.font = "700 7.5px 'IBM Plex Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("! CLOSING", cx, gate.y - 13);
+      } else if (gate.state === "sealed") {
+        // Solid dropped concrete/steel bulkhead barrier
+        ctx.fillStyle = "#1c1917";
+        ctx.fillRect(gate.x, gate.y, gate.w, gate.h);
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(gate.x, gate.y, gate.w, gate.h);
+
+        // Diagonal red/amber danger chevron stripes
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(gate.x + 2, gate.y + 2, gate.w - 4, gate.h - 4);
+        ctx.clip();
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.65)";
+        ctx.lineWidth = 3;
+        if (gate.horiz) {
+          for (let sx = gate.x - 10; sx < gate.x + gate.w + 10; sx += 12) {
+            ctx.beginPath();
+            ctx.moveTo(sx, gate.y + gate.h);
+            ctx.lineTo(sx + 10, gate.y);
+            ctx.stroke();
+          }
+        } else {
+          for (let sy = gate.y - 10; sy < gate.y + gate.h + 10; sy += 12) {
+            ctx.beginPath();
+            ctx.moveTo(gate.x, sy);
+            ctx.lineTo(gate.x + gate.w, sy + 10);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+
+        // Non-hue-only SEALED badge
+        ctx.fillStyle = "rgba(127, 29, 29, 0.88)";
+        ctx.fillRect(cx - 22, cy - 6, 44, 12);
+        ctx.fillStyle = "#fecaca";
+        ctx.font = "700 7px 'IBM Plex Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("SEALED", cx, cy + 0.5);
+      }
     }
   }
 
