@@ -545,6 +545,10 @@ class EarthquakeGame {
       squash: 1,
       invulnTimer: 0,
       stride: 0,
+      prevStrideSin: 0,
+      breathPhase: 0,
+      toolSwing: 0,
+      animState: "idle", // idle | walk | sprint | carry | clear | hurt
       clearingTargetId: null,
     };
   }
@@ -1599,7 +1603,9 @@ class EarthquakeGame {
     if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt * 4);
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     p.squash += (1 - p.squash) * Math.min(1, dt * 12);
+    p.breathPhase += dt * 2.6;
 
+    // Input vector from both WASD and Arrow keys
     let ix = 0;
     let iy = 0;
     if (this.heldKeys.has("KeyW") || this.heldKeys.has("ArrowUp")) iy -= 1;
@@ -1624,47 +1630,25 @@ class EarthquakeGame {
     }
 
     const carryPenalty = p.carrying.length * 20;
-    const baseSpeed = 220 - carryPenalty;
+    const baseSpeed = 224 - carryPenalty;
     const speed = sprinting ? baseSpeed * 1.42 : baseSpeed;
 
-    const accel = moving ? 14 : 12;
+    // Smooth acceleration & crisp damping (zero slippery drift)
+    const accel = moving ? 15 : 13.5;
     p.vx += (ix * speed - p.vx) * Math.min(1, accel * dt);
     p.vy += (iy * speed - p.vy) * Math.min(1, accel * dt);
+    if (!moving && Math.hypot(p.vx, p.vy) < 4) {
+      p.vx = 0;
+      p.vy = 0;
+    }
 
+    // Track pre-resolution position to trim blocked velocity cleanly
+    const prevX = p.x;
+    const prevY = p.y;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
-    if (moving) {
-      const targetAngle = Math.atan2(iy, ix);
-      let diff = targetAngle - p.angle;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      p.angle += diff * Math.min(1, 12 * dt);
-      p.stride += dt * (sprinting ? 14 : 9.5);
-    }
-
-    // Clamp inside building bounds
-    p.x = clamp(p.x, 76, 1204);
-    p.y = clamp(p.y, 98, 660);
-
-    // Resolve sliding collisions against walls & solid furniture
-    for (const w of WALL_RECTS) this._pushCircleFromRect(p, w);
-    for (const f of FURNITURE) this._pushCircleFromRect(p, f);
-
-    // Soft collision against rubble piles
-    for (const r of this.rubble) {
-      const dx = p.x - r.x;
-      const dy = p.y - r.y;
-      const d = Math.hypot(dx, dy);
-      const minD = p.radius + r.radius * 0.85;
-      if (d < minD && d > 0.001) {
-        const push = minD - d;
-        p.x += (dx / d) * push;
-        p.y += (dy / d) * push;
-      }
-    }
-
-    // Contextual rubble clearing action
+    // Contextual rubble clearing check (checked before final facing lock)
     const holdingAction =
       this.heldKeys.has("Space") || this.heldKeys.has("KeyE") || this.actionBufferTimer > 0;
     let nearestRubble = null;
@@ -1677,8 +1661,45 @@ class EarthquakeGame {
       }
     }
 
+    // Multi-pass sliding collision resolution against walls, furniture, rubble, & playable area bounds
+    const minX = 70 + p.radius;
+    const maxX = 1210 - p.radius;
+    const minY = 92 + p.radius;
+    const maxY = 666 - p.radius;
+
+    for (let pass = 0; pass < 2; pass++) {
+      p.x = clamp(p.x, minX, maxX);
+      p.y = clamp(p.y, minY, maxY);
+
+      for (const w of WALL_RECTS) this._pushCircleFromRect(p, w);
+      for (const f of FURNITURE) this._pushCircleFromRect(p, f);
+
+      for (const r of this.rubble) {
+        const dx = p.x - r.x;
+        const dy = p.y - r.y;
+        const d = Math.hypot(dx, dy);
+        const minD = p.radius + r.radius * 0.85;
+        if (d < minD && d > 0.001) {
+          const push = minD - d;
+          p.x += (dx / d) * push;
+          p.y += (dy / d) * push;
+        }
+      }
+    }
+
+    // Final hard clamp so player can never leave the building interior (even at Exit doorway)
+    p.x = clamp(p.x, minX, maxX);
+    p.y = clamp(p.y, minY, maxY);
+
+    // Sync actual velocity after wall/obstacle sliding for realistic stride speed
+    const actualSpeed = dt > 0.0001 ? Math.hypot(p.x - prevX, p.y - prevY) / dt : 0;
+
+    // Handle rubble clearing action & tool swing animation
+    let isClearing = false;
     if (nearestRubble && holdingAction) {
+      isClearing = true;
       p.clearingTargetId = nearestRubble.id;
+      p.toolSwing += dt * 15;
       nearestRubble.hp -= 96 * dt;
       nearestRubble.hitFlash = 0.45;
       this.chipSoundTimer -= dt;
@@ -1692,9 +1713,61 @@ class EarthquakeGame {
         this._breakRubble(nearestRubble);
         p.clearingTargetId = null;
         this.actionBufferTimer = 0;
+        isClearing = false;
       }
     } else {
       p.clearingTargetId = null;
+      p.toolSwing = 0;
+    }
+
+    // Smooth shortest-arc facing angle (faces rubble when clearing, else movement vector)
+    if (isClearing && nearestRubble) {
+      const targetAngle = Math.atan2(nearestRubble.y - p.y, nearestRubble.x - p.x);
+      let diff = targetAngle - p.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      p.angle += diff * Math.min(1, 16 * dt);
+    } else if (moving) {
+      const targetAngle = Math.atan2(iy, ix);
+      let diff = targetAngle - p.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      p.angle += diff * Math.min(1, 13 * dt);
+    }
+
+    // Update character animation / sprite state
+    if (p.hitFlash > 0.25) {
+      p.animState = "hurt";
+    } else if (isClearing) {
+      p.animState = "clear";
+    } else if (actualSpeed > 26) {
+      if (sprinting && p.carrying.length === 0) {
+        p.animState = "sprint";
+      } else if (p.carrying.length > 0) {
+        p.animState = "carry";
+      } else {
+        p.animState = "walk";
+      }
+    } else {
+      p.animState = p.carrying.length > 0 ? "carry" : "idle";
+    }
+
+    // Advance stride cycle & spawn subtle boot dust puffs on heel strikes
+    if (actualSpeed > 26) {
+      const strideRate = p.animState === "sprint" ? 15.5 : p.animState === "carry" ? 9.5 : 11;
+      p.stride += dt * strideRate;
+      const curSin = Math.sin(p.stride);
+      if ((p.prevStrideSin <= 0 && curSin > 0) || (p.prevStrideSin >= 0 && curSin < 0)) {
+        const backX = p.x - Math.cos(p.angle) * 7;
+        const backY = p.y - Math.sin(p.angle) * 7;
+        this._spawnDust(backX, backY, p.animState === "sprint" ? 2 : 1, "#94a3b8", 28);
+        if (!this.sound.muted && p.animState === "sprint") {
+          this.sound.playNoiseBurst(0.03, 280, 0.025);
+        }
+      }
+      p.prevStrideSin = curSin;
+    } else {
+      p.prevStrideSin = 0;
     }
 
     if (nearestRubble) {
@@ -2435,67 +2508,189 @@ class EarthquakeGame {
 
   _drawPlayer(ctx) {
     const p = this.player;
+    const isMoving = p.animState === "walk" || p.animState === "sprint" || (p.animState === "carry" && Math.hypot(p.vx, p.vy) > 18);
+    const stepWave = isMoving ? Math.sin(p.stride) : 0;
+    const bob = isMoving ? Math.abs(stepWave) * 1.4 : Math.sin(p.breathPhase) * 0.45;
+    const blinkHide = p.invulnTimer > 0 && Math.floor(this.globalTime * 16) % 2 === 0;
 
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(p.angle);
 
     // Focused headlamp cone illuminating interior dust
-    const beam = ctx.createRadialGradient(10, 0, 5, 10, 0, 175);
-    beam.addColorStop(0, "rgba(253, 230, 138, 0.24)");
+    const beamLen = p.animState === "sprint" ? 195 : 175;
+    const beam = ctx.createRadialGradient(10, 0, 5, 10, 0, beamLen);
+    beam.addColorStop(0, "rgba(253, 230, 138, 0.26)");
     beam.addColorStop(0.55, "rgba(245, 158, 11, 0.08)");
     beam.addColorStop(1, "rgba(245, 158, 11, 0)");
     ctx.fillStyle = beam;
     ctx.beginPath();
     ctx.moveTo(6, 0);
-    ctx.arc(6, 0, 175, -0.45, 0.45);
+    ctx.arc(6, 0, beamLen, -0.45, 0.45);
     ctx.closePath();
     ctx.fill();
 
-    const sx = p.squash;
-    const sy = 2 - p.squash;
+    // Subtle ground contact ring / shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.beginPath();
+    ctx.ellipse(-1, 3, 15.5, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Slight invulnerability blink on hit
+    if (blinkHide) {
+      ctx.globalAlpha = 0.65;
+    }
+
+    // Dynamic squash & stretch based on state
+    let sx = p.squash;
+    let sy = 2 - p.squash;
+    if (p.animState === "sprint") {
+      sx *= 1.08;
+      sy *= 0.94;
+    } else if (p.animState === "clear") {
+      sx *= 1.04;
+    }
     ctx.scale(sx, sy);
 
-    // Shadow
-    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    // 1. Alternating heavy steel-toe boots (stride animation)
+    const bootOffsetL = stepWave * 6.5;
+    const bootOffsetR = -stepWave * 6.5;
+    ctx.fillStyle = "#0f172a";
     ctx.beginPath();
-    ctx.ellipse(-1, 3, 15, 13.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(bootOffsetL, -7.5, 5.2, 3.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(bootOffsetR, 7.5, 5.2, 3.6, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Oxygen pack
-    ctx.fillStyle = "#64748b";
-    ctx.fillRect(-15, -6, 7, 12);
+    // 2. Articulated arms & high-vis gloves (react to walk, sprint, carry, clear)
+    let armLX = -stepWave * 5;
+    let armLY = -12.5;
+    let armRX = stepWave * 5;
+    let armRY = 12.5;
 
-    // Turnout coat
+    if (p.animState === "carry") {
+      armLX = -7;
+      armLY = -14;
+      armRX = -7;
+      armRY = 14;
+    } else if (p.animState === "clear") {
+      const swing = Math.sin(p.toolSwing) * 4.5;
+      armLX = 9 + swing;
+      armLY = -9;
+      armRX = 11 + swing;
+      armRY = 7;
+    } else if (p.animState === "sprint") {
+      armLX = 2 - stepWave * 7;
+      armRX = 2 + stepWave * 7;
+    }
+
+    // Arm sleeves
+    ctx.strokeStyle = p.hitFlash > 0.2 ? "#ffffff" : "#1e293b";
+    ctx.lineWidth = 6.5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, -10.5);
+    ctx.lineTo(armLX, armLY);
+    ctx.moveTo(0, 10.5);
+    ctx.lineTo(armRX, armRY);
+    ctx.stroke();
+
+    // Rescue gloves
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath();
+    ctx.arc(armLX, armLY, 3.3, 0, Math.PI * 2);
+    ctx.arc(armRX, armRY, 3.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hydraulic pry/halligan bar visible during clearing state
+    if (p.animState === "clear") {
+      const strike = Math.sin(p.toolSwing) * 5;
+      ctx.save();
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(8 + strike, -8);
+      ctx.lineTo(25 + strike, 5);
+      ctx.stroke();
+      ctx.fillStyle = "#f59e0b";
+      ctx.beginPath();
+      ctx.arc(25 + strike, 5, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 3. SCBA Oxygen tank pack with dual reflective straps
+    ctx.fillStyle = "#475569";
+    ctx.fillRect(-16, -6.5, 8.5, 13);
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(-16, -6.5, 8.5, 13);
+    ctx.fillStyle = "#fbbf24";
+    ctx.fillRect(-14.5, -5.5, 2, 11);
+
+    // 4. Turnout coat torso (subtle breathing / bob scale)
     ctx.fillStyle = p.hitFlash > 0.2 ? "#ffffff" : "#1e293b";
     ctx.beginPath();
-    ctx.ellipse(0, 0, 12, 14.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(bob * 0.3, 0, 11.5 + bob * 0.4, 14, 0, 0, Math.PI * 2);
     ctx.fill();
+
+    // High-vis reflective shoulder stripes
     ctx.strokeStyle = "#f59e0b";
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-4, -12);
+    ctx.lineTo(5, -11);
+    ctx.moveTo(-4, 12);
+    ctx.lineTo(5, 11);
     ctx.stroke();
 
-    // High-vis helmet
+    // Turnout coat outer trim
+    ctx.strokeStyle = p.hitFlash > 0.2 ? "#fca5a5" : "#f59e0b";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(bob * 0.3, 0, 11.5 + bob * 0.4, 14, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 5. Rescue Helmet with brim, ridge & headlamp
+    const helmetShift = p.animState === "sprint" ? 3.5 : p.animState === "clear" ? 3 : 2;
+    ctx.fillStyle = "#0b0f14";
+    ctx.beginPath();
+    ctx.ellipse(helmetShift - 1, 0, 9.6, 8.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.fillStyle = p.hitFlash > 0.2 ? "#fecaca" : "#f59e0b";
     ctx.beginPath();
-    ctx.arc(2, 0, 8.2, 0, Math.PI * 2);
+    ctx.arc(helmetShift, 0, 8.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = "#0b0f14";
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // Headlamp lens glint
+    // Helmet center ridge crest
+    ctx.fillStyle = "#fde68a";
+    ctx.fillRect(helmetShift - 5.5, -1.6, 9, 3.2);
+
+    // Visor & glowing headlamp lens
     ctx.fillStyle = "#fef9c3";
-    ctx.fillRect(8, -3, 3.5, 6);
+    ctx.fillRect(helmetShift + 6.2, -3.5, 3.6, 7);
+
+    // Subtle green beacon dot on helmet when carrying survivors
+    if (p.carrying.length > 0) {
+      const pulse = Math.sin(this.globalTime * 8) > 0;
+      ctx.fillStyle = pulse ? "#34d399" : "#065f46";
+      ctx.beginPath();
+      ctx.arc(helmetShift - 3, 0, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.restore();
 
+    // World-space stamina arc (shown only while sprinting / recharging)
     if (p.stamina < 96) {
       const pct = clamp(p.stamina / p.maxStamina, 0, 1);
       ctx.strokeStyle = "rgba(245, 158, 11, 0.72)";
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 22, Math.PI * 0.68, Math.PI * 0.68 + Math.PI * 0.64 * pct);
+      ctx.arc(p.x, p.y, 23, Math.PI * 0.68, Math.PI * 0.68 + Math.PI * 0.64 * pct);
       ctx.stroke();
     }
   }
